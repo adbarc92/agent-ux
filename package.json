@@ -1,0 +1,81 @@
+{
+  "name": "agent-ux",
+  "version": "0.1.0",
+  "description": "Skydive-first, human-supplemental UI/UX runtime (<5KB, zero deps), WebMCP bridge, static 10-rule audit CLI, and coding-agent skill for cursor-optional web interfaces.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/adbarc92/agent-ux.git"
+  },
+  "homepage": "https://adbarc92.github.io/agent-ux/",
+  "bugs": {
+    "url": "https://github.com/adbarc92/agent-ux/issues"
+  },
+  "keywords": [
+    "skydive",
+    "openai-skydive",
+    "agent-ux",
+    "computer-use",
+    "webmcp",
+    "model-context",
+    "aeo",
+    "cursorless",
+    "ai-agents",
+    "accessibility",
+    "command-palette",
+    "key-hints",
+    "llms-txt"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./react": {
+      "types": "./dist/react/index.d.ts",
+      "import": "./dist/react/index.js"
+    }
+  },
+  "bin": {
+    "agent-ux": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "skills",
+    "llms.txt",
+    "llms-full.txt",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest",
+    "test:run": "vitest run",
+    "check": "npm run typecheck && npm run build && npm run test:run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "happy-dom": "^16.7.2",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "tsup": "^8.4.0",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.5"
+  }
+}
