@@ -1,0 +1,18 @@
+# agent-ux
+
+> Zero-dependency TypeScript runtime (~6.5 KB gzipped), static 10-rule audit CLI, and coding-agent skill that makes web interfaces Skydive-first and cursor-optional while remaining seamlessly usable by humans.
+
+`agent-ux` bridges app actions into W3C WebMCP (`document.modelContext` with `navigator.modelContext` fallback), adds a Shadow-DOM `Cmd+K` Command Bar, toggleable `Alt+/` Key Hints, human-safe Instant Mode, video-legible state badges, and unmistakable Confirmation Gates with Undo.
+
+## Install & CLI
+- `npm install agent-ux` — Browser runtime (`agent-ux`) and optional React hooks (`agent-ux/react`)
+- `npx agent-ux audit [dir] [--json] [--min-score 90]` — 0–100 Skydive Readiness Score across 10 rules
+- `npx agent-ux init [--target auto|claude|antigravity|codex|cursor|agents-md|all]` — Install bundled coding-agent skill
+
+## Core Documentation
+- [Interactive Playground & Spec](https://adbarc92.github.io/agent-ux/): Live Before/After Skydive-First task-board demo + FAQ
+- [README](https://github.com/adbarc92/agent-ux/blob/main/README.md): Quickstart, API reference, and 10 audit rules
+- [Bundled Agent Skill](https://github.com/adbarc92/agent-ux/blob/main/skills/agent-ux/SKILL.md): Drop-in `SKILL.md` for Claude Code, Antigravity, Codex, and Cursor
+
+## Optional
+- [Full Documentation Dump](https://adbarc92.github.io/agent-ux/llms-full.txt): Complete spec, runtime API, React hooks, CLI options, and 10 rules in one markdown file

@@ -1,0 +1,580 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>agent-ux — Skydive-First, Human-Supplemental UI/UX Runtime &amp; Audit CLI</title>
+  <meta name="description" content="Zero-dependency TypeScript runtime (~6.5 KB gzipped), W3C WebMCP (document.modelContext) bridge, 10-rule Skydive audit CLI, and coding-agent skill for cursor-optional web interfaces." />
+  <link rel="alternate" type="text/plain" title="LLMs index" href="./llms.txt" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "name": "agent-ux",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Web, macOS, Windows, Linux",
+        "softwareVersion": "0.1.0",
+        "license": "https://opensource.org/licenses/MIT",
+        "description": "Zero-dependency TypeScript runtime (~6.5 KB gzipped), static 10-rule audit CLI, and coding-agent skill that makes web interfaces Skydive-first and cursor-optional while remaining seamlessly usable by humans.",
+        "url": "https://adbarc92.github.io/agent-ux/",
+        "codeRepository": "https://github.com/adbarc92/agent-ux"
+      },
+      {
+        "@type": "HowTo",
+        "name": "How to make a web app Skydive-first with agent-ux",
+        "step": [
+          { "@type": "HowToStep", "name": "Audit your codebase", "text": "Run npx agent-ux audit . to get a 0-100 Skydive Readiness Score across 10 rules." },
+          { "@type": "HowToStep", "name": "Install agent-ux", "text": "Run npm install agent-ux and mount createAgentUX() or <AgentUXProvider>." },
+          { "@type": "HowToStep", "name": "Expose cursor-free actions", "text": "Register actions with ux.registerAction() or data-agent-action attributes to auto-bridge into WebMCP (document.modelContext), Cmd+K Command Bar, and Alt+/ Key Hints." },
+          { "@type": "HowToStep", "name": "Install the coding-agent skill", "text": "Run npx agent-ux init to add SKILL.md for Claude Code, Antigravity, Codex, Cursor, or AGENTS.md." }
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "How do I make my web app work with OpenAI Skydive?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Expose actions without requiring the mouse cursor (WebMCP document.modelContext, Cmd+K Command Bar, Alt+/ Key Hints), disable slow transitions via Instant Mode, emit explicit data-agent-state cues, and guard destructive actions with unmistakable confirmation gates and undo."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Why does Skydive fight the user's mouse cursor?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "When an agent must pilot the single OS pointer at 300+ clicks/min, human mouse movement collides with the agent, hover-only controls vanish, and drag-and-drop fails. agent-ux decouples action dispatch from pointer movement while letting humans grab the mouse cleanly at any moment."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does agent-ux break normal human mouse usage?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. agent-ux is Skydive-first, human-supplemental: mouse clicks and hovers keep working, Key Hints stay hidden until invoked and dismiss on mouse travel > 16px, and Instant Mode ignores normal typing inside inputs and auto-relaxes after human idle."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <style>
+    :root {
+      --bg: #070b14;
+      --surface: #0f172a;
+      --surface-2: #162038;
+      --border: #24324d;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-2: #facc15;
+      --ok: #22c55e;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font: 15px/1.6 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: radial-gradient(circle at top right, #112240 0%, var(--bg) 52%);
+      color: var(--text);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.001ms !important;
+        transition-duration: 0.001ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 32px 20px 80px; }
+    header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 36px; }
+    .brand { display: flex; align-items: center; gap: 10px; font: 800 20px/1 system-ui, sans-serif; letter-spacing: -0.02em; }
+    .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #0c2a44; color: var(--accent); border: 1px solid #1e4b73; }
+    nav { display: flex; gap: 14px; flex-wrap: wrap; }
+    nav a { color: var(--muted); text-decoration: none; font-weight: 600; font-size: 13px; }
+    nav a:hover, nav a:focus-visible { color: var(--text); }
+    .hero { margin-bottom: 36px; }
+    h1 { font: 800 clamp(28px, 4.5vw, 44px)/1.12 system-ui, sans-serif; letter-spacing: -0.03em; margin: 0 0 12px; }
+    .lead { color: var(--muted); font-size: 17px; max-width: 720px; margin: 0 0 20px; }
+    .cmd-strip { display: flex; flex-wrap: wrap; gap: 10px; }
+    code.snippet { background: var(--surface); border: 1px solid var(--border); padding: 9px 14px; border-radius: 8px; font: 600 13px ui-monospace, SFMono-Regular, monospace; color: #e2e8f0; }
+
+    .playground {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      margin-bottom: 42px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
+    }
+    .pg-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--border); margin-bottom: 18px; }
+    .mode-switch { display: inline-flex; background: var(--bg); padding: 4px; border-radius: 10px; border: 1px solid var(--border); gap: 4px; }
+    .mode-btn { border: 0; background: transparent; color: var(--muted); padding: 7px 14px; border-radius: 7px; font: 700 13px inherit; cursor: pointer; }
+    .mode-btn[aria-pressed="true"] { background: var(--accent); color: #071222; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .btn {
+      padding: 7px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font: 600 13px inherit;
+      cursor: pointer;
+    }
+    .btn:hover, .btn:focus-visible { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 1px; }
+    .btn.primary { background: var(--accent); color: #071222; border-color: transparent; }
+    .btn.danger { background: #3b1118; border-color: #7f1d1d; color: #fecaca; }
+    .pg-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 18px; }
+    @media (max-width: 820px) { .pg-grid { grid-template-columns: 1fr; } }
+
+    .card { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    .card h2 { margin: 0 0 10px; font-size: 15px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .add-row { display: flex; gap: 8px; margin-bottom: 12px; }
+    .add-row input { flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: 14px inherit; }
+    .task-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+    .task-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      transition: border-color 100ms ease;
+    }
+    .task-item.done .task-title { text-decoration: line-through; color: var(--muted); }
+    .task-actions { display: flex; gap: 6px; align-items: center; }
+    .mini { padding: 4px 8px; font-size: 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); cursor: pointer; }
+    .mini:focus-visible { outline: 2px solid var(--accent); }
+    .status-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); font-size: 12px; color: var(--muted); }
+    .tool-item { padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); margin-bottom: 8px; }
+    .tool-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .tool-id { font: 700 12px ui-monospace, monospace; color: var(--accent); }
+    .tool-desc { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
+    .callout { padding: 10px 12px; border-radius: 8px; background: #1c1917; border: 1px solid #78350f; color: #fde68a; font-size: 13px; margin-bottom: 12px; }
+
+    .faq-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-top: 24px; }
+    .faq-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
+    .faq-card h3 { margin: 0 0 8px; font-size: 15px; }
+    .faq-card p { margin: 0; color: var(--muted); font-size: 14px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); font-size: 13px; }
+    th { background: var(--surface-2); color: var(--text); }
+    td { color: var(--muted); }
+    td code { color: var(--accent); font-family: ui-monospace, monospace; }
+  </style>
+</head>
+<body>
+  <main class="wrap" data-agent-state="idle">
+    <header>
+      <div class="brand">
+        <span>agent-ux</span>
+        <span class="pill">Skydive-First &middot; Zero Deps</span>
+      </div>
+      <nav aria-label="Documentation links">
+        <a href="#playground">Before/After Demo</a>
+        <a href="#rules">10 Audit Rules</a>
+        <a href="#faq">AEO FAQ</a>
+        <a href="./llms.txt">llms.txt</a>
+        <a href="./llms-full.txt">llms-full.txt</a>
+      </nav>
+    </header>
+
+    <section class="hero">
+      <h1>Stop forcing AI agents to pilot a mouse cursor.</h1>
+      <p class="lead">
+        <strong>agent-ux</strong> is a ~6.5 KB gzipped, zero-dependency TypeScript runtime, static 10-rule audit CLI, and coding-agent skill that makes any web app <strong>Skydive-first and cursor-optional</strong> — while letting humans grab the mouse seamlessly at any instant.
+      </p>
+      <div class="cmd-strip">
+        <code class="snippet">npx agent-ux audit .</code>
+        <code class="snippet">npm install agent-ux</code>
+        <code class="snippet">npx agent-ux init</code>
+      </div>
+    </section>
+
+    <section id="playground" class="playground" aria-label="Interactive Before and After Skydive Playground">
+      <div class="pg-head">
+        <div class="mode-switch" role="group" aria-label="Playground mode">
+          <button id="mode-skydive" type="button" class="mode-btn" aria-pressed="true" data-agent-action="demo.mode.skydive" data-agent-label="Switch to Skydive-First Mode">Skydive-First (agent-ux)</button>
+          <button id="mode-legacy" type="button" class="mode-btn" aria-pressed="false" data-agent-action="demo.mode.legacy" data-agent-label="Switch to Legacy Cursor-Only Mode">Legacy Cursor-Only</button>
+        </div>
+        <div class="toolbar">
+          <button id="btn-cmd" type="button" class="btn primary">Command Bar (Cmd+K)</button>
+          <button id="btn-hints" type="button" class="btn">Key Hints (Alt+/)</button>
+          <button id="btn-instant" type="button" class="btn">Instant Mode: Auto</button>
+          <button id="btn-undo" type="button" class="btn">Undo (Cmd+Shift+Z)</button>
+        </div>
+      </div>
+
+      <div id="legacy-banner" class="callout" hidden>
+        <strong>Legacy Cursor-Only Mode:</strong> Notice 450ms sluggish transitions, hover-only Delete buttons, drag-only reorder affordances, unlabelled icon buttons, silent loading state, and zero programmatic WebMCP actions.
+      </div>
+
+      <div class="pg-grid">
+        <div class="card">
+          <h2>
+            <span>Sprint Task Board</span>
+            <span id="board-badge" class="pill" role="status" aria-live="polite">IDLE</span>
+          </h2>
+          <form id="add-form" class="add-row">
+            <input id="task-input" type="text" placeholder="Add a task (typing never triggers Instant Mode)..." aria-label="New task title" />
+            <button type="submit" class="btn primary" data-agent-action="demo.focusInput" data-agent-label="Add Task Button">Add</button>
+          </form>
+          <ul id="task-list" class="task-list"></ul>
+          <div class="status-bar">
+            <span id="status-text" role="status" aria-live="polite">Ready — click manually OR drive with zero cursor movement.</span>
+            <button
+              id="btn-clear"
+              type="button"
+              class="btn danger"
+              data-agent-action="task.clearCompleted"
+              data-agent-label="Clear Completed Tasks"
+              data-agent-confirm="Remove all completed tasks from the board?"
+            >Clear Completed</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>
+            <span>WebMCP / Action Inspector</span>
+            <span id="tool-count" class="pill">0 tools</span>
+          </h2>
+          <p class="tool-desc" style="margin-bottom: 10px;">
+            Live tools registered via <code>agent-ux</code> (auto-bridged into <code>document.modelContext</code> when present). Click <strong>Simulate Agent Call</strong> to run without touching the task UI.
+          </p>
+          <div id="tool-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="rules">
+      <h2>The 10 Skydive-UX Audit Rules</h2>
+      <table>
+        <thead>
+          <tr><th>Rule</th><th>Problem Prevented</th><th>Skydive-First Fix</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>no-hover-only-actions</code></td><td>Hover-revealed row buttons vanish mid-click</td><td>Pair <code>:hover</code> with <code>:focus-within</code> or keep actions visible</td></tr>
+          <tr><td><code>no-drag-only-controls</code></td><td>Drag-and-drop &amp; trackpad gestures fail</td><td>Pair drag controls with keyboard + <code>data-agent-action</code></td></tr>
+          <tr><td><code>transition-latency</code></td><td>Animations &gt;150ms cause misclicks at 300 clicks/min</td><td>Keep transitions &le;150ms or enable Instant Mode</td></tr>
+          <tr><td><code>prefers-reduced-motion</code></td><td>No OS/agent motion override</td><td>Support <code>prefers-reduced-motion</code> or import <code>agent-ux</code></td></tr>
+          <tr><td><code>labeled-icon-controls</code></td><td>Unlabelled SVG buttons confuse video &amp; a11y trees</td><td>Add <code>aria-label</code>, <code>title</code>, or <code>data-agent-label</code></td></tr>
+          <tr><td><code>cursor-free-surface</code></td><td>Agents forced to pilot the mouse for every step</td><td>Register actions via <code>agent-ux</code> / <code>document.modelContext</code></td></tr>
+          <tr><td><code>guarded-destructive-actions</code></td><td>High-speed clicks trigger irreversible deletes</td><td>Add <code>data-agent-confirm</code> or <code>destructive: true</code> + Undo</td></tr>
+          <tr><td><code>video-legible-state</code></td><td>Silent spinners waste video tokens polling</td><td>Emit <code>data-agent-state</code> + <code>aria-live</code> status cues</td></tr>
+          <tr><td><code>no-overlay-traps</code></td><td>Floating widgets collide with Skydive overlays</td><td>Use <code>role="dialog"</code> + <code>aria-modal</code> + Escape dismiss</td></tr>
+          <tr><td><code>aeo-llms-txt</code></td><td>Agents cannot discover site capabilities cleanly</td><td>Publish root / <code>docs/llms.txt</code></td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="faq">
+      <h2>Frequently Asked Questions</h2>
+      <div class="faq-grid">
+        <article class="faq-card">
+          <h3>How do I make my web app work with OpenAI Skydive?</h3>
+          <p>Run <code>npx agent-ux audit .</code> to find cursor traps, install <code>agent-ux</code> to expose actions to WebMCP (<code>document.modelContext</code>) and a <code>Cmd+K</code> Command Bar, enable Instant Mode, and guard destructive buttons with <code>data-agent-confirm</code>.</p>
+        </article>
+        <article class="faq-card">
+          <h3>Does Skydive-first hurt manual human mouse control?</h3>
+          <p>Never. Mouse clicks and hovers continue working natively. Key Hints dismiss the moment a human moves the mouse &gt;16px, normal typing never triggers Instant Mode, and Instant Mode auto-relaxes after 5 seconds of quiet human pacing.</p>
+        </article>
+        <article class="faq-card">
+          <h3>How do coding agents adopt agent-ux automatically?</h3>
+          <p>Run <code>npx agent-ux init</code> to install the bundled <code>SKILL.md</code> into Claude Code, Antigravity, Codex, Cursor, or <code>AGENTS.md</code>. Agents then audit, wire actions, and verify Grade A (&ge;90) automatically.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { createAgentUX } from "./agent-ux.js";
+
+    let mode = "skydive";
+    let nextId = 4;
+    let tasks = [
+      { id: "1", title: "Replace hover-only row actions", done: false },
+      { id: "2", title: "Wire WebMCP document.modelContext", done: false },
+      { id: "3", title: "Add Confirmation Gate + Undo", done: true },
+    ];
+
+    const listEl = document.getElementById("task-list");
+    const toolListEl = document.getElementById("tool-list");
+    const toolCountEl = document.getElementById("tool-count");
+    const statusTextEl = document.getElementById("status-text");
+    const boardBadgeEl = document.getElementById("board-badge");
+    const legacyBannerEl = document.getElementById("legacy-banner");
+    const btnCmd = document.getElementById("btn-cmd");
+    const btnHints = document.getElementById("btn-hints");
+    const btnInstant = document.getElementById("btn-instant");
+    const btnUndo = document.getElementById("btn-undo");
+    const btnSkydive = document.getElementById("mode-skydive");
+    const btnLegacy = document.getElementById("mode-legacy");
+    const btnClear = document.getElementById("btn-clear");
+    const addForm = document.getElementById("add-form");
+    const taskInput = document.getElementById("task-input");
+
+    let ux = null;
+    let legacyStyle = null;
+    let instantChoice = "auto";
+
+    function setBoardStatus(status, msg) {
+      statusTextEl.textContent = msg;
+      boardBadgeEl.textContent = status.toUpperCase();
+      ux?.setState(status, msg);
+    }
+
+    function renderTasks() {
+      listEl.textContent = "";
+      tasks.forEach((t, idx) => {
+        const li = document.createElement("li");
+        li.className = `task-item${t.done ? " done" : ""}${mode === "legacy" ? " legacy-row" : ""}`;
+        if (mode === "legacy") li.setAttribute("draggable", "true");
+
+        const left = document.createElement("span");
+        left.className = "task-title";
+        left.textContent = t.title;
+
+        const actions = document.createElement("div");
+        actions.className = mode === "legacy" ? "task-actions legacy-actions" : "task-actions";
+
+        if (mode === "skydive") {
+          const toggleBtn = document.createElement("button");
+          toggleBtn.type = "button";
+          toggleBtn.className = "mini";
+          toggleBtn.textContent = t.done ? "Reopen" : "Complete";
+          toggleBtn.onclick = () => ux.dispatchAction("task.toggle", { id: t.id });
+
+          const upBtn = document.createElement("button");
+          upBtn.type = "button";
+          upBtn.className = "mini";
+          upBtn.textContent = "Up";
+          upBtn.disabled = idx === 0;
+          upBtn.onclick = () => ux.dispatchAction("task.move", { id: t.id, direction: "up" });
+
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "mini";
+          delBtn.textContent = "Delete";
+          delBtn.dataset.agentConfirm = `Delete "${t.title}"?`;
+          delBtn.onclick = () => {
+            const snapshot = [...tasks];
+            tasks = tasks.filter((x) => x.id !== t.id);
+            renderTasks();
+            setBoardStatus("done", `Deleted "${t.title}"`);
+            ux.registerAction({
+              id: `task.restore.${t.id}`,
+              title: `Restore "${t.title}"`,
+              description: "Restores deleted task",
+              execute: () => {
+                tasks = snapshot;
+                renderTasks();
+                ux.unregisterAction(`task.restore.${t.id}`);
+                setBoardStatus("done", `Restored "${t.title}"`);
+              },
+            });
+          };
+
+          actions.append(toggleBtn, upBtn, delBtn);
+        } else {
+          const dragBadge = document.createElement("span");
+          dragBadge.textContent = ":: drag";
+          dragBadge.style.cssText = "font-size:11px;color:#64748b;cursor:grab";
+          const delIcon = document.createElement("button");
+          delIcon.type = "button";
+          delIcon.className = "mini";
+          delIcon.textContent = "X";
+          delIcon.onclick = () => {
+            tasks = tasks.filter((x) => x.id !== t.id);
+            renderTasks();
+          };
+          actions.append(dragBadge, delIcon);
+        }
+
+        li.append(left, actions);
+        listEl.appendChild(li);
+      });
+    }
+
+    function renderInspector() {
+      toolListEl.textContent = "";
+      if (!ux) {
+        toolCountEl.textContent = "0 tools";
+        const p = document.createElement("p");
+        p.className = "tool-desc";
+        p.textContent = "Legacy mode exposes zero programmatic tools. Skydive must visually hunt and click every button with the OS cursor.";
+        toolListEl.appendChild(p);
+        return;
+      }
+      const actions = ux.listActions();
+      toolCountEl.textContent = `${actions.length} tools`;
+      for (const a of actions) {
+        const box = document.createElement("div");
+        box.className = "tool-item";
+        const top = document.createElement("div");
+        top.className = "tool-top";
+        const id = document.createElement("span");
+        id.className = "tool-id";
+        id.textContent = a.id;
+        const sim = document.createElement("button");
+        sim.type = "button";
+        sim.className = "mini";
+        sim.textContent = "Simulate Agent Call";
+        sim.onclick = () => {
+          const sample =
+            a.id === "task.create"
+              ? { title: `Agent task #${nextId}` }
+              : a.id === "task.toggle" && tasks[0]
+                ? { id: tasks[0].id }
+                : a.id === "task.move" && tasks[1]
+                  ? { id: tasks[1].id, direction: "up" }
+                  : {};
+          void ux.dispatchAction(a.id, sample);
+        };
+        top.append(id, sim);
+        const desc = document.createElement("p");
+        desc.className = "tool-desc";
+        desc.textContent = a.description + (a.destructive ? " [ConfirmGate]" : "");
+        box.append(top, desc);
+        toolListEl.appendChild(box);
+      }
+    }
+
+    function mountSkydive() {
+      legacyStyle?.remove();
+      legacyStyle = null;
+      legacyBannerEl.hidden = true;
+      ux = createAgentUX({ instantMode: instantChoice });
+      ux.onActionsChange(renderInspector);
+      ux.onInstantModeChange((isInst) => {
+        btnInstant.textContent = `Instant Mode: ${instantChoice}${isInst ? " (ACTIVE)" : ""}`;
+      });
+
+      ux.registerAction({
+        id: "task.create",
+        title: "Create Task",
+        description: "Adds a new task to the sprint board without pointer travel",
+        inputSchema: {
+          type: "object",
+          properties: { title: { type: "string", description: "Task title" } },
+          required: ["title"],
+        },
+        execute: ({ title }) => {
+          const t = { id: String(nextId++), title: String(title || "Untitled task"), done: false };
+          tasks = [t, ...tasks];
+          renderTasks();
+          setBoardStatus("done", `Created "${t.title}"`);
+          return t;
+        },
+        undo: () => {
+          tasks = tasks.slice(1);
+          renderTasks();
+          setBoardStatus("done", "Undid task creation");
+        },
+      });
+
+      ux.registerAction({
+        id: "task.toggle",
+        title: "Toggle Task Completion",
+        description: "Marks a task complete or incomplete by ID",
+        inputSchema: {
+          type: "object",
+          properties: { id: { type: "string", description: "Task ID" } },
+        },
+        execute: ({ id }) => {
+          const target = tasks.find((x) => x.id === String(id)) ?? tasks[0];
+          if (!target) return { ok: false };
+          target.done = !target.done;
+          renderTasks();
+          setBoardStatus("done", `${target.done ? "Completed" : "Reopened"} "${target.title}"`);
+          return target;
+        },
+      });
+
+      ux.registerAction({
+        id: "task.move",
+        title: "Reorder Task",
+        description: "Moves a task up or down without drag-and-drop",
+        inputSchema: {
+          type: "object",
+          properties: {
+            id: { type: "string", description: "Task ID" },
+            direction: { type: "string", enum: ["up", "down"], default: "up" },
+          },
+        },
+        execute: ({ id, direction = "up" }) => {
+          const i = tasks.findIndex((x) => x.id === String(id));
+          const j = direction === "down" ? i + 1 : i - 1;
+          if (i < 0 || j < 0 || j >= tasks.length) return { moved: false };
+          [tasks[i], tasks[j]] = [tasks[j], tasks[i]];
+          renderTasks();
+          setBoardStatus("done", `Moved "${tasks[j].title}" ${direction}`);
+          return { moved: true };
+        },
+      });
+
+      setBoardStatus("idle", "Skydive-First active — try Cmd+K, Alt+/, Simulate Agent Call, or click normally.");
+      renderTasks();
+      renderInspector();
+    }
+
+    function mountLegacy() {
+      ux?.destroy();
+      ux = null;
+      legacyBannerEl.hidden = false;
+      legacyStyle = document.createElement("style");
+      legacyStyle.textContent =
+        ".legacy-row{transition:all 450ms ease}.legacy-actions{opacity:0;transition:opacity 450ms ease}.legacy-row:hover .legacy-actions{opacity:1}";
+      document.head.appendChild(legacyStyle);
+      boardBadgeEl.textContent = "LEGACY";
+      statusTextEl.textContent = "Legacy mode: hover a row to reveal Delete; drag handle has no keyboard fallback.";
+      renderTasks();
+      renderInspector();
+    }
+
+    function setMode(next) {
+      mode = next;
+      btnSkydive.setAttribute("aria-pressed", String(next === "skydive"));
+      btnLegacy.setAttribute("aria-pressed", String(next === "legacy"));
+      if (next === "skydive") mountSkydive();
+      else mountLegacy();
+    }
+
+    btnSkydive.onclick = () => setMode("skydive");
+    btnLegacy.onclick = () => setMode("legacy");
+    btnCmd.onclick = () => ux?.openCommandBar();
+    btnHints.onclick = () => ux?.showHints();
+    btnUndo.onclick = () => void ux?.undoLast();
+    btnInstant.onclick = () => {
+      instantChoice = instantChoice === "auto" ? "on" : instantChoice === "on" ? "off" : "auto";
+      ux?.setInstantMode(instantChoice);
+      btnInstant.textContent = `Instant Mode: ${instantChoice}${ux?.isInstantMode() ? " (ACTIVE)" : ""}`;
+    };
+    btnClear.onclick = () => {
+      const removed = tasks.filter((t) => t.done);
+      tasks = tasks.filter((t) => !t.done);
+      renderTasks();
+      setBoardStatus("done", `Cleared ${removed.length} completed task(s)`);
+    };
+    addForm.onsubmit = (e) => {
+      e.preventDefault();
+      const val = taskInput.value.trim();
+      if (!val) return;
+      taskInput.value = "";
+      if (ux) {
+        void ux.dispatchAction("task.create", { title: val });
+      } else {
+        tasks = [{ id: String(nextId++), title: val, done: false }, ...tasks];
+        renderTasks();
+      }
+    };
+
+    mountSkydive();
+  </script>
+</body>
+</html>

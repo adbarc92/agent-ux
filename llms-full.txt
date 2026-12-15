@@ -1,0 +1,81 @@
+# agent-ux — Complete Reference (`llms-full.txt`)
+
+`agent-ux` is an open-source, zero-dependency TypeScript runtime (~6.5 KB gzipped), static 10-rule audit CLI, and coding-agent skill for making web applications **Skydive-first, human-supplemental**.
+
+## Problem Solved
+Real-time audio-visual computer-use agents like OpenAI Skydive stream desktop video + voice and issue 300+ clicks/min. Traditional human-only UIs break under high-speed agents due to:
+1. Single-cursor contention and pointer-only interactions (`:hover`, drag-and-drop, right-click menus, trackpad gestures).
+2. CSS transitions/animations (>150ms) and debounced inputs slower than the agent.
+3. Video-stream state ambiguity (silent spinners, unlabelled icon buttons, subtle focus states).
+4. Destructive actions executed at 5 clicks/sec without unmistakable confirmation gates or Undo.
+5. High `z-index` floating overlays/toasts occluding interactive targets.
+
+## Design Principle: Skydive-First, Human-Supplemental
+- Every action works without the mouse via WebMCP (`document.modelContext`), `Cmd+K` Command Bar, keyboard shortcuts, or `Alt+/` Key Hints.
+- Humans can grab the mouse and take over at any instant without fighting the UI: pointer clicks and hovers keep working, Key Hints stay hidden until triggered and dismiss on mouse movement > 16px, and Instant Mode ignores normal typing inside inputs/textareas/contenteditable and auto-relaxes after 5 seconds of quiet human pacing.
+
+## Runtime API (`import { createAgentUX } from "agent-ux"`)
+
+### `createAgentUX(options?) -> AgentUXInstance`
+Options:
+- `instantMode?: "auto" | "on" | "off"` (default `"auto"`)
+- `burstThreshold?: { count?: number; windowMs?: number; relaxMs?: number }` (default `{ count: 4, windowMs: 1000, relaxMs: 5000 }`)
+- `commandBar?: boolean | { shortcut?: string }` (default `true`, `"Mod+K"`)
+- `keyHints?: boolean | { shortcut?: string; charset?: string }` (default `true`, `"Alt+/"`, `"asdfghjklqwertyuiop"`)
+- `declarative?: boolean` (default `true` — binds `data-agent-*` attributes via `MutationObserver` + capture-phase `[data-agent-confirm]` click guard)
+- `statePill?: boolean` (default `true`)
+- `webMcp?: boolean` (default `true` — bridges `document.modelContext ?? navigator.modelContext` without polyfilling globals)
+
+Instance methods:
+- `registerAction(action: AgentAction): () => void`
+- `unregisterAction(id: string): void`
+- `dispatchAction(id: string, input?: Record<string, unknown>, options?: { signal?: AbortSignal; skipConfirm?: boolean }): Promise<unknown>`
+- `listActions(): AgentAction[]`
+- `onActionsChange(cb): () => void`
+- `undoLast(): Promise<boolean>` / `undoCount(): number` (bounded stack, max 20; also exposed as built-in `agent-ux.undo` on `Mod+Shift+Z`)
+- `isInstantMode(): boolean` / `setInstantMode(mode)` / `onInstantModeChange(cb)`
+- `openCommandBar()` / `closeCommandBar()`
+- `showHints()` / `hideHints()`
+- `setState(status: "idle" | "busy" | "done" | "error", message?: string, scope?: HTMLElement)` / `getState()` / `onStateChange(cb)`
+- `requestConfirmation({ title, message, confirmLabel?, cancelLabel?, signal? }): Promise<boolean>`
+- `destroy(): void` (SSR-safe; removes Shadow DOM host, `<style data-agent-ux-instant>`, listeners, observers, WebMCP tools, and `window.__agentUX`)
+
+### Declarative HTML Attributes
+- `data-agent-action="<id>"` — auto-registers element as a cursor-free action (and WebMCP tool)
+- `data-agent-label="<label>"` — human & command bar title
+- `data-agent-description="<desc>"` — tool description for WebMCP/LLMs
+- `data-agent-shortcut="<chord>"` — optional keyboard shortcut (e.g., `Mod+Shift+N`)
+- `data-agent-confirm="<message>"` — protects element with Confirmation Gate on BOTH direct pointer clicks, form submissions, Key Hints, Command Bar, and WebMCP calls
+- `data-agent-state="idle|busy|done|error"` — video-legible state marker
+
+### React Subpath (`import { AgentUXProvider, useAgentUX, useAgentAction, useInstantMode, useAgentState } from "agent-ux/react"`)
+- `<AgentUXProvider options={...}>{children}</AgentUXProvider>`
+- `useAgentUX()` — returns active `AgentUXInstance`
+- `useAgentAction(actionDef, deps?)` — registers on mount, unregisters on unmount
+- `useInstantMode()` — reactive boolean subscribed via `useSyncExternalStore`
+- `useAgentState()` — `{ status, message, setState }`
+
+## Static Audit CLI (`npx agent-ux`)
+
+### `npx agent-ux audit [dir] [--json] [--min-score <0-100>]`
+Scans stylesheets (`.css`, `.scss`, `<style>`), markup (`.html`, `.htm`, `.jsx`, `.tsx`, `.vue`, `.svelte`), and JS/TS capability modules (`.ts`, `.js`, `.mjs`) with per-rule routing (never flagging backend non-UI functions like `deleteUser()`).
+- Exit codes: `0` pass, `1` below `--min-score` or invalid args, `2` zero scannable UI files.
+- Scoring: 10 rules × 10 pts = 100 pts (`pass` = 10, `warn` = 5, `fail` = 0). Violation rules: `0` = pass, `1–2` = warn, `>=3` = fail.
+- Rules:
+  1. `no-hover-only-actions`
+  2. `no-drag-only-controls`
+  3. `transition-latency`
+  4. `prefers-reduced-motion`
+  5. `labeled-icon-controls`
+  6. `cursor-free-surface`
+  7. `guarded-destructive-actions`
+  8. `video-legible-state`
+  9. `no-overlay-traps`
+  10. `aeo-llms-txt`
+
+### `npx agent-ux init [--target auto|claude|antigravity|codex|cursor|agents-md|all] [--dir <path>] [--force]`
+- `claude` → `.claude/skills/agent-ux/SKILL.md`
+- `antigravity` / `codex` → `.agents/skills/agent-ux/SKILL.md` (deduplicated)
+- `cursor` → `.cursor/rules/agent-ux.mdc`
+- `agents-md` → idempotent fenced block in `AGENTS.md`
+- `auto` → installs to all detected existing directories, defaulting to `.agents/skills/agent-ux/SKILL.md`
