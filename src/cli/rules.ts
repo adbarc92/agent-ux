@@ -1,0 +1,379 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import type { AuditFinding, AuditRuleResult, AuditRuleStatus } from "../types.js";
+
+export interface ScannedFile {
+  relPath: string;
+  content: string;
+  lineOffset: number;
+}
+
+export interface ScanContext {
+  targetDir: string;
+  styleFiles: ScannedFile[];
+  markupFiles: ScannedFile[];
+  moduleFiles: ScannedFile[];
+}
+
+function lineAt(content: string, index: number, offset = 0): number {
+  let line = 1 + offset;
+  for (let i = 0; i < index && i < content.length; i++) {
+    if (content.charCodeAt(i) === 10) line++;
+  }
+  return line;
+}
+
+function snippetAt(content: string, index: number): string {
+  const start = content.lastIndexOf("\n", index) + 1;
+  const endIdx = content.indexOf("\n", index);
+  const end = endIdx === -1 ? content.length : endIdx;
+  return content.slice(start, end).trim().slice(0, 120);
+}
+
+function scoreViolation(
+  id: string,
+  title: string,
+  findings: AuditFinding[],
+  fixHint: string,
+): AuditRuleResult {
+  const count = findings.length;
+  const status: AuditRuleStatus = count === 0 ? "pass" : count <= 2 ? "warn" : "fail";
+  const score = status === "pass" ? 10 : status === "warn" ? 5 : 0;
+  return {
+    id,
+    title,
+    status,
+    score,
+    maxScore: 10,
+    findingsCount: count,
+    findings: findings.slice(0, 5),
+    fixHint,
+  };
+}
+
+function scorePresence(
+  id: string,
+  title: string,
+  status: AuditRuleStatus,
+  fixHint: string,
+  findings: AuditFinding[] = [],
+): AuditRuleResult {
+  const score = status === "pass" ? 10 : status === "warn" ? 5 : 0;
+  return {
+    id,
+    title,
+    status,
+    score,
+    maxScore: 10,
+    findingsCount: findings.length,
+    findings: findings.slice(0, 5),
+    fixHint,
+  };
+}
+
+function parseDurationMs(raw: string): number {
+  const m = raw.trim().match(/^([\d.]+)\s*(ms|s)$/i);
+  if (!m) return 0;
+  const val = Number(m[1]);
+  return m[2]!.toLowerCase() === "s" ? val * 1000 : val;
+}
+
+export function evaluateRules(ctx: ScanContext): AuditRuleResult[] {
+  const allCode = [...ctx.markupFiles, ...ctx.moduleFiles];
+  const hasAgentUXImport = allCode.some((f) =>
+    /from\s+["']agent-ux(?:\/react)?["']|require\(["']agent-ux/.test(f.content),
+  );
+  const hasReducedMotionCss = ctx.styleFiles.some((f) =>
+    /@media\s*\([^)]*prefers-reduced-motion/i.test(f.content),
+  );
+  const hasInstantModeCss = ctx.styleFiles.some((f) =>
+    /data-agent-mode\s*=\s*["']instant["']/i.test(f.content),
+  );
+  const hasLatencyOverride = hasReducedMotionCss || hasInstantModeCss || hasAgentUXImport;
+
+  // 1. no-hover-only-actions
+  const hoverFindings: AuditFinding[] = [];
+  const cssBlockRe = /([^{}]+)\{([^{}]+)\}/g;
+  for (const f of ctx.styleFiles) {
+    let m: RegExpExecArray | null;
+    cssBlockRe.lastIndex = 0;
+    while ((m = cssBlockRe.exec(f.content)) !== null) {
+      const selector = m[1]!.trim();
+      const body = m[2]!;
+      if (selector.startsWith("@") || !/:hover\b/.test(selector)) continue;
+      if (/:focus-within\b|:focus-visible\b|:focus\b/.test(selector)) continue;
+      if (/\b(display\s*:\s*(block|flex|inline|grid)|visibility\s*:\s*visible|opacity\s*:\s*1(\.0)?\b)/i.test(body)) {
+        hoverFindings.push({
+          file: f.relPath,
+          line: lineAt(f.content, m.index, f.lineOffset),
+          snippet: `${selector.replace(/\s+/g, " ").slice(0, 70)} { ... }`,
+        });
+      }
+    }
+  }
+
+  // 2. no-drag-only-controls
+  const dragFindings: AuditFinding[] = [];
+  const dragRe = /\b(draggable\s*=\s*["']?true["']?|onDragStart\s*=)/gi;
+  for (const f of ctx.markupFiles) {
+    let m: RegExpExecArray | null;
+    dragRe.lastIndex = 0;
+    while ((m = dragRe.exec(f.content)) !== null) {
+      const start = Math.max(0, m.index - 200);
+      const end = Math.min(f.content.length, m.index + 240);
+      const windowStr = f.content.slice(start, end);
+      if (!/\b(onKeyDown|onkeydown|data-agent-action)\b/.test(windowStr)) {
+        dragFindings.push({
+          file: f.relPath,
+          line: lineAt(f.content, m.index, f.lineOffset),
+          snippet: snippetAt(f.content, m.index),
+        });
+      }
+    }
+  }
+
+  // 3. transition-latency
+  const latencyFindings: AuditFinding[] = [];
+  if (!hasLatencyOverride) {
+    const durRe = /\b(transition(?:-duration)?|animation(?:-duration)?)\s*:\s*([^;{}]+)/gi;
+    const smoothRe = /\bscroll-behavior\s*:\s*smooth\b/gi;
+    for (const f of ctx.styleFiles) {
+      let m: RegExpExecArray | null;
+      durRe.lastIndex = 0;
+      while ((m = durRe.exec(f.content)) !== null) {
+        const val = m[2]!;
+        const times = val.match(/\d*\.?\d+\s*(?:ms|s)\b/gi) ?? [];
+        if (times.some((t) => parseDurationMs(t) > 150)) {
+          latencyFindings.push({
+            file: f.relPath,
+            line: lineAt(f.content, m.index, f.lineOffset),
+            snippet: snippetAt(f.content, m.index),
+          });
+        }
+      }
+      smoothRe.lastIndex = 0;
+      while ((m = smoothRe.exec(f.content)) !== null) {
+        latencyFindings.push({
+          file: f.relPath,
+          line: lineAt(f.content, m.index, f.lineOffset),
+          snippet: snippetAt(f.content, m.index),
+        });
+      }
+    }
+  }
+
+  // 4. prefers-reduced-motion
+  const reducedMotionStatus: AuditRuleStatus =
+    hasReducedMotionCss || hasAgentUXImport ? "pass" : "fail";
+
+  // 5. labeled-icon-controls
+  const iconFindings: AuditFinding[] = [];
+  const btnRe = /<(button|a)\b([^>]*)>([\s\S]*?)<\/\1>/gi;
+  for (const f of ctx.markupFiles) {
+    let m: RegExpExecArray | null;
+    btnRe.lastIndex = 0;
+    while ((m = btnRe.exec(f.content)) !== null) {
+      const attrs = m[2]!;
+      const inner = m[3]!;
+      const hasSvgOrIcon = /<svg\b|<[A-Z]\w*Icon\b/.test(inner);
+      if (!hasSvgOrIcon) continue;
+      if (/\b(aria-label|aria-labelledby|title|data-agent-label)\s*=/i.test(attrs)) continue;
+      const textOnly = inner
+        .replace(/<svg[\s\S]*?<\/svg>/gi, "")
+        .replace(/<[^>]+>/g, "")
+        .trim();
+      if (!textOnly) {
+        iconFindings.push({
+          file: f.relPath,
+          line: lineAt(f.content, m.index, f.lineOffset),
+          snippet: snippetAt(f.content, m.index),
+        });
+      }
+    }
+  }
+
+  // 6. cursor-free-surface
+  const hasStructuredActions = allCode.some((f) =>
+    /(?:\.modelContext\b|\bregisterAction\b|\buseAgentAction\b)|data-agent-action\s*=/.test(
+      f.content,
+    ),
+  );
+  const hasCommandPaletteOnly = allCode.some((f) =>
+    /\b(cmdk|kbar|Cmd\+K|Ctrl\+K|Mod\+K)\b/i.test(f.content),
+  );
+  const cursorFreeStatus: AuditRuleStatus = hasStructuredActions
+    ? "pass"
+    : hasCommandPaletteOnly
+      ? "warn"
+      : "fail";
+
+  // 7. guarded-destructive-actions
+  const destructiveFindings: AuditFinding[] = [];
+  const destructiveWordRe = /\b(delete|remove|destroy|drop|reset|revoke|purge)\b/i;
+  for (const f of ctx.markupFiles) {
+    let m: RegExpExecArray | null;
+    btnRe.lastIndex = 0;
+    while ((m = btnRe.exec(f.content)) !== null) {
+      const attrs = m[2]!;
+      const inner = m[3]!;
+      const textOnly = inner.replace(/<[^>]+>/g, " ").trim();
+      if (!destructiveWordRe.test(textOnly)) continue;
+      if (
+        /\b(data-agent-confirm|confirm|onConfirm)\b/i.test(attrs) ||
+        /\bwindow\.confirm\s*\(/.test(attrs)
+      ) {
+        continue;
+      }
+      destructiveFindings.push({
+        file: f.relPath,
+        line: lineAt(f.content, m.index, f.lineOffset),
+        snippet: snippetAt(f.content, m.index),
+      });
+    }
+  }
+  // Also check registerAction/useAgentAction objects in JS/TS/JSX/TSX with destructive titles lacking destructive: true
+  const regActionRe = /\b(?:registerAction|useAgentAction)\s*\(\s*\{([\s\S]*?)\}\s*\)/g;
+  for (const f of allCode) {
+    let m: RegExpExecArray | null;
+    regActionRe.lastIndex = 0;
+    while ((m = regActionRe.exec(f.content)) !== null) {
+      const body = m[1]!;
+      const titleMatch = body.match(/\btitle\s*:\s*["'`]([^"'`]+)["'`]/);
+      if (!titleMatch || !destructiveWordRe.test(titleMatch[1]!)) continue;
+      if (!/\bdestructive\s*:\s*true\b/.test(body)) {
+        destructiveFindings.push({
+          file: f.relPath,
+          line: lineAt(f.content, m.index, f.lineOffset),
+          snippet: snippetAt(f.content, m.index),
+        });
+      }
+    }
+  }
+
+  // 8. video-legible-state
+  const hasAgentState = allCode.some((f) =>
+    /data-agent-state\s*=|\b(?:setState|useAgentState)\s*\(/.test(f.content),
+  );
+  const hasAriaLive = ctx.markupFiles.some((f) => /\baria-live\s*=/i.test(f.content));
+  const hasAriaBusyOrStatus = ctx.markupFiles.some((f) =>
+    /\baria-busy\s*=|\brole\s*=\s*["']status["']/i.test(f.content),
+  );
+  const stateStatus: AuditRuleStatus =
+    hasAgentState || (hasAriaLive && hasAriaBusyOrStatus)
+      ? "pass"
+      : hasAriaLive || hasAriaBusyOrStatus
+        ? "warn"
+        : "fail";
+
+  // 9. no-overlay-traps
+  const overlayFindings: AuditFinding[] = [];
+  for (const f of ctx.styleFiles) {
+    let m: RegExpExecArray | null;
+    cssBlockRe.lastIndex = 0;
+    while ((m = cssBlockRe.exec(f.content)) !== null) {
+      const selector = m[1]!.trim();
+      const body = m[2]!;
+      const isFixed = /\bposition\s*:\s*fixed\b/i.test(body);
+      const zMatch = body.match(/\bz-index\s*:\s*(\d+)/i);
+      const highZ = zMatch ? Number(zMatch[1]) >= 1000 : false;
+      if (isFixed && highZ) {
+        const hasDialogA11y = ctx.markupFiles.some((mf) =>
+          /\brole\s*=\s*["'](dialog|alertdialog)["']|\baria-modal\s*=\s*["']true["']/i.test(
+            mf.content,
+          ),
+        );
+        if (!hasDialogA11y) {
+          overlayFindings.push({
+            file: f.relPath,
+            line: lineAt(f.content, m.index, f.lineOffset),
+            snippet: `${selector.replace(/\s+/g, " ").slice(0, 70)} { ... }`,
+          });
+        }
+      }
+    }
+  }
+  const fixedOverlayTagRe = /<([a-z]+)\b([^>]*\b(?:cookie|chat-widget|floating-toast|intercom)[^>]*)>/gi;
+  for (const f of ctx.markupFiles) {
+    let m: RegExpExecArray | null;
+    fixedOverlayTagRe.lastIndex = 0;
+    while ((m = fixedOverlayTagRe.exec(f.content)) !== null) {
+      const attrs = m[2]!;
+      if (!/\brole\s*=\s*["'](dialog|alertdialog)["']|\baria-modal\b/i.test(attrs)) {
+        overlayFindings.push({
+          file: f.relPath,
+          line: lineAt(f.content, m.index, f.lineOffset),
+          snippet: snippetAt(f.content, m.index),
+        });
+      }
+    }
+  }
+
+  // 10. aeo-llms-txt
+  const hasLlmsTxt =
+    existsSync(join(ctx.targetDir, "llms.txt")) ||
+    existsSync(join(ctx.targetDir, "public", "llms.txt")) ||
+    existsSync(join(ctx.targetDir, "docs", "llms.txt"));
+
+  return [
+    scoreViolation(
+      "no-hover-only-actions",
+      "No hover-only actions",
+      hoverFindings,
+      "Pair `:hover` visibility rules with `:focus-within` / `:focus-visible` or keep actions visible.",
+    ),
+    scoreViolation(
+      "no-drag-only-controls",
+      "No drag-only controls",
+      dragFindings,
+      "Pair `draggable`/`onDragStart` with keyboard handlers (`onKeyDown`) or `data-agent-action`.",
+    ),
+    scoreViolation(
+      "transition-latency",
+      "Low transition latency / instant override",
+      latencyFindings,
+      "Keep transitions <= 150ms or add `agent-ux` Instant Mode / `@media (prefers-reduced-motion: reduce)`.",
+    ),
+    scorePresence(
+      "prefers-reduced-motion",
+      "Reduced-motion / Instant Mode support",
+      reducedMotionStatus,
+      "Import `agent-ux` (Instant Mode) or add `@media (prefers-reduced-motion: reduce)`.",
+    ),
+    scoreViolation(
+      "labeled-icon-controls",
+      "All icon controls labeled",
+      iconFindings,
+      "Add `aria-label`, `title`, `data-agent-label`, or visible text to icon-only buttons/links.",
+    ),
+    scorePresence(
+      "cursor-free-surface",
+      "Cursor-free programmatic action surface",
+      cursorFreeStatus,
+      "Expose actions via `agent-ux` (`registerAction` / `data-agent-action`) or WebMCP `document.modelContext`.",
+    ),
+    scoreViolation(
+      "guarded-destructive-actions",
+      "Destructive actions guarded",
+      destructiveFindings,
+      "Add `data-agent-confirm=\"...\"` or `destructive: true` to destructive buttons and actions.",
+    ),
+    scorePresence(
+      "video-legible-state",
+      "Video-legible explicit state signals",
+      stateStatus,
+      "Expose state with `data-agent-state` / `setState()` or pair `aria-live` with `role=\"status\"`/`aria-busy`.",
+    ),
+    scoreViolation(
+      "no-overlay-traps",
+      "No unguarded floating overlay traps",
+      overlayFindings,
+      "Mark high z-index fixed overlays with `role=\"dialog\"` + `aria-modal=\"true\"` and Escape dismissal.",
+    ),
+    scorePresence(
+      "aeo-llms-txt",
+      "AEO machine-readable llms.txt present",
+      hasLlmsTxt ? "pass" : "fail",
+      "Add a root `llms.txt` (or `public/llms.txt` / `docs/llms.txt`) describing your app and actions.",
+    ),
+  ];
+}
