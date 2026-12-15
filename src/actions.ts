@@ -5,8 +5,6 @@ import type {
   ModelContextHost,
 } from "./types.js";
 
-const MAX_UNDO = 20;
-
 export interface ActionRegistryOptions {
   webMcp: boolean;
   confirm: (req: ConfirmRequest) => Promise<boolean>;
@@ -28,93 +26,28 @@ export interface ActionRegistry {
   destroy: () => void;
 }
 
-function resolveModelContext(): ModelContextHost | undefined {
-  if (typeof document !== "undefined") {
-    const docHost = (document as unknown as { modelContext?: ModelContextHost })
-      .modelContext;
-    if (docHost) return docHost;
-  }
-  if (typeof navigator !== "undefined") {
-    const navHost = (navigator as unknown as { modelContext?: ModelContextHost })
-      .modelContext;
-    if (navHost) return navHost;
-  }
-  return undefined;
-}
+const getHost = (): ModelContextHost | undefined =>
+  (typeof document !== "undefined" && (document as unknown as { modelContext?: ModelContextHost }).modelContext) ||
+  (typeof navigator !== "undefined" && (navigator as unknown as { modelContext?: ModelContextHost }).modelContext) ||
+  undefined;
 
-export function createActionRegistry(
-  opts: ActionRegistryOptions,
-): ActionRegistry {
-  const actions = new Map<string, AgentAction>();
-  const webMcpIds = new Set<string>();
-  const listeners = new Set<(list: AgentAction[]) => void>();
-  const undoStack: Array<() => void | Promise<void>> = [];
+export function createActionRegistry(opts: ActionRegistryOptions): ActionRegistry {
+  const map = new Map<string, AgentAction>();
+  const mcp = new Set<string>();
+  const subs = new Set<(list: AgentAction[]) => void>();
+  const undos: Array<() => void | Promise<void>> = [];
 
-  const notify = () => {
-    const snapshot = Array.from(actions.values());
-    for (const cb of listeners) cb(snapshot);
+  const list = () => [...map.values()];
+  const emit = () => {
+    const snap = list();
+    subs.forEach((cb) => cb(snap));
   };
 
-  const unregisterWebMcp = (id: string) => {
-    if (!webMcpIds.delete(id)) return;
-    const host = resolveModelContext();
-    if (typeof host?.unregisterTool === "function") {
-      try {
-        void host.unregisterTool(id);
-      } catch {
-        // Ignore host teardown errors
-      }
-    }
-  };
-
-  const registerWebMcp = (action: AgentAction) => {
-    if (!opts.webMcp) return;
-    const host = resolveModelContext();
-    if (typeof host?.registerTool !== "function") return;
+  const unMcp = (id: string) => {
+    if (!mcp.delete(id)) return;
     try {
-      void host.registerTool({
-        name: action.id,
-        description: action.description,
-        inputSchema: action.inputSchema,
-        outputSchema: action.outputSchema,
-        execute: async (args, ctx) => {
-          const result = await dispatchAction(action.id, args ?? {}, {
-            signal: ctx?.signal,
-          });
-          return {
-            content: [
-              {
-                type: "text",
-                text: JSON.stringify(result === undefined ? { ok: true } : result),
-              },
-            ],
-          };
-        },
-      });
-      webMcpIds.add(action.id);
-    } catch {
-      // Ignore host registration errors
-    }
-  };
-
-  const unregisterAction = (id: string) => {
-    if (!actions.delete(id)) return;
-    unregisterWebMcp(id);
-    notify();
-  };
-
-  const registerAction = (action: AgentAction): (() => void) => {
-    if (actions.has(action.id)) {
-      unregisterWebMcp(action.id);
-    }
-    actions.set(action.id, action);
-    registerWebMcp(action);
-    notify();
-    return () => {
-      if (actions.get(action.id) === action) {
-        unregisterAction(action.id);
-      }
-    };
+      void getHost()?.unregisterTool?.(id);
+    } catch {}
   };
 
   const dispatchAction = async (
@@ -122,67 +55,75 @@ export function createActionRegistry(
     input: Record<string, unknown> = {},
     options: DispatchOptions = {},
   ): Promise<unknown> => {
-    const action = actions.get(id);
-    if (!action) {
-      throw new Error(`agent-ux: action "${id}" not found`);
-    }
+    const a = map.get(id);
+    if (!a) throw new Error(`Action "${id}" not found`);
     const signal = options.signal ?? new AbortController().signal;
-    if (signal.aborted) return undefined;
-
-    if (action.destructive && !options.skipConfirm) {
-      const ok = await opts.confirm({
-        title: action.title,
-        message: action.confirmMessage || `Confirm "${action.title}"?`,
-        signal,
-      });
-      if (!ok || signal.aborted) return undefined;
+    if (signal.aborted) return;
+    if (
+      a.destructive &&
+      !options.skipConfirm &&
+      (!(await opts.confirm({ title: a.title, message: a.confirmMessage || `Confirm "${a.title}"?`, signal })) ||
+        signal.aborted)
+    ) {
+      return;
     }
-
-    const result = await action.execute(input, { signal });
-    if (action.undo) {
-      undoStack.push(action.undo);
-      if (undoStack.length > MAX_UNDO) undoStack.shift();
+    const res = await a.execute(input, { signal });
+    if (a.undo) {
+      undos.push(a.undo);
+      if (undos.length > 20) undos.shift();
     }
-    return result;
+    return res;
   };
 
-  const listActions = () => Array.from(actions.values());
-  const getAction = (id: string) => actions.get(id);
-
-  const onActionsChange = (cb: (list: AgentAction[]) => void) => {
-    listeners.add(cb);
-    return () => {
-      listeners.delete(cb);
-    };
-  };
-
-  const undoLast = async (): Promise<boolean> => {
-    const fn = undoStack.pop();
-    if (!fn) return false;
-    await fn();
-    return true;
-  };
-
-  const undoCount = () => undoStack.length;
-
-  const destroy = () => {
-    for (const id of Array.from(webMcpIds)) {
-      unregisterWebMcp(id);
+  const unregisterAction = (id: string) => {
+    if (map.delete(id)) {
+      unMcp(id);
+      emit();
     }
-    actions.clear();
-    listeners.clear();
-    undoStack.length = 0;
   };
 
   return {
-    registerAction,
+    registerAction: (a) => {
+      if (map.has(a.id)) unMcp(a.id);
+      map.set(a.id, a);
+      const host = opts.webMcp ? getHost() : undefined;
+      if (typeof host?.registerTool === "function") {
+        try {
+          void host.registerTool({
+            name: a.id,
+            description: a.description,
+            inputSchema: a.inputSchema,
+            outputSchema: a.outputSchema,
+            execute: async (args, ctx) => {
+              const r = await dispatchAction(a.id, args ?? {}, { signal: ctx?.signal });
+              return { content: [{ type: "text", text: JSON.stringify(r === undefined ? { ok: true } : r) }] };
+            },
+          });
+          mcp.add(a.id);
+        } catch {}
+      }
+      emit();
+      return () => {
+        if (map.get(a.id) === a) unregisterAction(a.id);
+      };
+    },
     unregisterAction,
     dispatchAction,
-    listActions,
-    getAction,
-    onActionsChange,
-    undoLast,
-    undoCount,
-    destroy,
+    listActions: list,
+    getAction: (id) => map.get(id),
+    onActionsChange: (cb) => (subs.add(cb), () => subs.delete(cb)),
+    undoLast: async () => {
+      const fn = undos.pop();
+      if (!fn) return false;
+      await fn();
+      return true;
+    },
+    undoCount: () => undos.length,
+    destroy: () => {
+      [...mcp].forEach(unMcp);
+      map.clear();
+      subs.clear();
+      undos.length = 0;
+    },
   };
 }

@@ -1,3 +1,4 @@
+import { isEditableNode, mk, on } from "./dom.js";
 import type { BurstThreshold, InstantModeSetting } from "./types.js";
 
 export interface InstantModeController {
@@ -7,137 +8,94 @@ export interface InstantModeController {
   destroy: () => void;
 }
 
-const NAV_KEYS = new Set([
-  "Tab",
-  "Enter",
-  "Escape",
-  "ArrowUp",
-  "ArrowDown",
-  "ArrowLeft",
-  "ArrowRight",
-]);
-
-function isEditableEvent(event: Event): boolean {
-  const path = typeof event.composedPath === "function" ? event.composedPath() : [];
-  const targets = path.length > 0 ? path : [event.target];
-  for (const node of targets) {
-    if (!node || typeof node !== "object") continue;
-    const el = node as HTMLElement;
-    const tag = el.tagName;
-    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
-    if (
-      el.isContentEditable ||
-      (typeof el.getAttribute === "function" &&
-        el.getAttribute("contenteditable") !== null &&
-        el.getAttribute("contenteditable") !== "false")
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
+const NAV = /^(Tab|Enter|Escape|Arrow(Up|Down|Left|Right))$/;
 
 export function createInstantMode(opts: {
   mode: InstantModeSetting;
   burstThreshold: BurstThreshold;
 }): InstantModeController {
-  let setting: InstantModeSetting = opts.mode;
-  let burstActive = false;
-  let reducedMotion = false;
+  let setting = opts.mode;
+  let burst = false;
   let active = false;
-  let relaxTimer: ReturnType<typeof setTimeout> | undefined;
-  const timestamps: number[] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const times: number[] = [];
   const listeners = new Set<(instant: boolean) => void>();
 
-  const styleEl = document.createElement("style");
-  styleEl.setAttribute("data-agent-ux-instant", "");
-  styleEl.textContent =
-    ':root[data-agent-mode="instant"],:root[data-agent-mode="instant"] *{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}';
+  const styleEl = mk(
+    "style",
+    "",
+    ':root[data-agent-mode="instant"],:root[data-agent-mode="instant"] *{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}',
+    { "data-agent-ux-instant": "" },
+  );
   document.head.appendChild(styleEl);
 
+  const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  let reduced = !!mq?.matches;
+
   const apply = () => {
-    const next =
-      setting === "on" ||
-      (setting === "auto" && (reducedMotion || burstActive));
-    if (next) {
-      document.documentElement.dataset.agentMode = "instant";
-    } else {
-      delete document.documentElement.dataset.agentMode;
-    }
+    const next = setting === "on" || (setting === "auto" && (reduced || burst));
+    if (next) document.documentElement.dataset.agentMode = "instant";
+    else delete document.documentElement.dataset.agentMode;
     if (next !== active) {
       active = next;
-      for (const cb of listeners) cb(active);
+      listeners.forEach((cb) => cb(active));
     }
   };
 
-  let mq: MediaQueryList | undefined;
-  const onMqChange = (e: MediaQueryListEvent) => {
-    reducedMotion = e.matches;
-    apply();
-  };
-  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
-    mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    reducedMotion = Boolean(mq?.matches);
-    mq?.addEventListener?.("change", onMqChange);
-  }
-
-  const recordBurst = () => {
+  const bump = () => {
     if (setting !== "auto") return;
     const now = Date.now();
-    timestamps.push(now);
-    const cutoff = now - opts.burstThreshold.windowMs;
-    while (timestamps.length > 0 && timestamps[0]! < cutoff) {
-      timestamps.shift();
-    }
-    if (timestamps.length >= opts.burstThreshold.count) {
-      burstActive = true;
+    times.push(now);
+    while (times.length && times[0]! < now - opts.burstThreshold.windowMs) times.shift();
+    if (times.length >= opts.burstThreshold.count) {
+      burst = true;
       apply();
-      if (relaxTimer !== undefined) clearTimeout(relaxTimer);
-      relaxTimer = setTimeout(() => {
-        burstActive = false;
-        timestamps.length = 0;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        burst = false;
+        times.length = 0;
         apply();
       }, opts.burstThreshold.relaxMs);
     }
   };
 
-  const onClick = () => recordBurst();
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.repeat) return;
-    const hasModifier = e.ctrlKey || e.metaKey || e.altKey;
-    if (hasModifier || (NAV_KEYS.has(e.key) && !isEditableEvent(e))) {
-      recordBurst();
-    }
+  const onMq = (e: MediaQueryListEvent) => {
+    reduced = e.matches;
+    apply();
   };
+  mq?.addEventListener?.("change", onMq);
 
-  document.addEventListener("click", onClick, true);
-  document.addEventListener("keydown", onKeyDown, true);
+  const offClick = on(document, "click", bump, true);
+  const offKey = on(
+    document,
+    "keydown",
+    (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      const path = e.composedPath?.() ?? [e.target];
+      if (e.ctrlKey || e.metaKey || e.altKey || (NAV.test(e.key) && !path.some(isEditableNode))) {
+        bump();
+      }
+    },
+    true,
+  );
   apply();
 
   return {
     isInstantMode: () => active,
-    setMode: (mode: InstantModeSetting) => {
+    setMode: (mode) => {
       setting = mode;
       if (mode !== "auto") {
-        burstActive = false;
-        if (relaxTimer !== undefined) {
-          clearTimeout(relaxTimer);
-          relaxTimer = undefined;
-        }
+        burst = false;
+        clearTimeout(timer);
       }
       apply();
     },
-    onChange: (cb) => {
-      listeners.add(cb);
-      return () => {
-        listeners.delete(cb);
-      };
-    },
+    onChange: (cb) => (listeners.add(cb), () => listeners.delete(cb)),
     destroy: () => {
-      document.removeEventListener("click", onClick, true);
-      document.removeEventListener("keydown", onKeyDown, true);
-      mq?.removeEventListener?.("change", onMqChange);
-      if (relaxTimer !== undefined) clearTimeout(relaxTimer);
+      offClick();
+      offKey();
+      mq?.removeEventListener?.("change", onMq);
+      clearTimeout(timer);
       styleEl.remove();
       delete document.documentElement.dataset.agentMode;
       listeners.clear();

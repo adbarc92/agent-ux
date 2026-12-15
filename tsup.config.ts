@@ -1,12 +1,18 @@
 import { copyFileSync, existsSync, mkdirSync } from "node:fs";
-import { defineConfig } from "tsup";
+import { defineConfig, type Options } from "tsup";
 
-export default defineConfig([
+const configs: Options[] = [
   {
     entry: { index: "src/index.ts" },
     format: ["esm"],
     dts: true,
     minify: true,
+    esbuildOptions(opts) {
+      opts.minify = true;
+      opts.minifySyntax = true;
+      opts.minifyIdentifiers = true;
+      opts.minifyWhitespace = true;
+    },
     treeshake: true,
     sourcemap: false,
     clean: true,
@@ -24,12 +30,21 @@ export default defineConfig([
     format: ["esm"],
     dts: true,
     minify: true,
+    esbuildOptions(opts) {
+      opts.minify = true;
+      opts.minifySyntax = true;
+      opts.minifyIdentifiers = true;
+      opts.minifyWhitespace = true;
+    },
     treeshake: true,
     external: ["react", "react-dom", "agent-ux", "../index.js"],
     target: "es2022",
     platform: "browser",
   },
-  {
+];
+
+if (existsSync("src/cli/index.ts")) {
+  configs.push({
     entry: { cli: "src/cli/index.ts" },
     format: ["esm"],
     dts: false,
@@ -40,5 +55,7 @@ export default defineConfig([
     banner: {
       js: "#!/usr/bin/env node",
     },
-  },
-]);
+  });
+}
+
+export default defineConfig(configs);
