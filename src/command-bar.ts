@@ -8,6 +8,8 @@ export interface CommandBarOptions {
   listActions: () => AgentAction[];
   dispatchAction: (id: string, input?: Record<string, unknown>, options?: DispatchOptions) => Promise<unknown>;
   onActionsChange: (cb: (actions: AgentAction[]) => void) => () => void;
+  isBlocked?: () => boolean;
+  onOpen?: () => void;
 }
 
 export interface CommandBarController {
@@ -103,7 +105,8 @@ export function createCommandBar(opts: CommandBarOptions): CommandBarController 
   };
 
   const open = () => {
-    if (opened) return;
+    if (opened || opts.isBlocked?.()) return;
+    opts.onOpen?.();
     opened = true;
     query = "";
     idx = 0;
@@ -146,6 +149,7 @@ export function createCommandBar(opts: CommandBarOptions): CommandBarController 
     document,
     "keydown",
     (e: KeyboardEvent) => {
+      if (opts.isBlocked?.()) return;
       if (matchesShortcut(e, opts.shortcut)) {
         e.preventDefault();
         toggle();

@@ -92,6 +92,28 @@ describe("ConfirmGate", () => {
 
     gate.destroy();
   });
+
+  it("Finding #3: Enter on focused Cancel button cancels, and repeated Enter does not confirm queued dialogs", async () => {
+    const shadow = makeShadow();
+    const gate = createConfirmGate(shadow);
+
+    const p1 = gate.requestConfirmation({ title: "Delete A", message: "A" });
+    const p2 = gate.requestConfirmation({ title: "Delete B", message: "B" });
+
+    const cancelBtn = shadow.querySelector<HTMLButtonElement>("[data-confirm-cancel]")!;
+    cancelBtn.focus();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(await p1).toBe(false);
+
+    await Promise.resolve();
+    // Held-down Enter (repeat: true) must NOT auto-confirm p2
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true }));
+    expect(gate.isOpen()).toBe(true);
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(await p2).toBe(false);
+    gate.destroy();
+  });
 });
 
 describe("CommandBar", () => {
@@ -323,6 +345,38 @@ describe("KeyHints", () => {
     hints.show();
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(hints.isVisible()).toBe(false);
+
+    hints.destroy();
+  });
+
+  it("Finding #6 & #8: handles > charset.length^2 targets without crashing, skips off-viewport targets, and ignores autofill keydown with undefined key", () => {
+    const shadow = makeShadow();
+    for (let i = 0; i < 18; i++) {
+      const b = document.createElement("button");
+      b.textContent = `B${i}`;
+      b.getBoundingClientRect = () =>
+        ({ top: 10 + i * 20, left: 10, width: 60, height: 18, right: 70, bottom: 28 + i * 20, x: 10, y: 10 + i * 20, toJSON: () => {} }) as DOMRect;
+      document.body.appendChild(b);
+    }
+    const offscreen = document.createElement("button");
+    offscreen.textContent = "Off";
+    offscreen.getBoundingClientRect = () =>
+      ({ top: -200, left: 10, width: 60, height: 18, right: 70, bottom: -182, x: 10, y: -200, toJSON: () => {} }) as DOMRect;
+    document.body.appendChild(offscreen);
+
+    const hints = createKeyHints({
+      shadowRoot: shadow,
+      shortcut: "Alt+/",
+      charset: "asdf",
+      dispatchAction: async () => {},
+    });
+
+    expect(() => hints.show()).not.toThrow();
+    expect(shadow.querySelectorAll("[data-hint-code]").length).toBe(18);
+
+    // Synthetic autofill event with undefined key must not throw
+    const autofillEvt = new Event("keydown", { bubbles: true });
+    expect(() => document.dispatchEvent(autofillEvt)).not.toThrow();
 
     hints.destroy();
   });

@@ -47,7 +47,11 @@ export function createDeclarativeBinder(opts: {
             return { focused: id };
           }
           if (destructive) bypass.add(el);
-          el.click();
+          try {
+            el.click();
+          } finally {
+            bypass.delete(el);
+          }
           return { triggered: id };
         },
       }),
@@ -102,7 +106,11 @@ export function createDeclarativeBinder(opts: {
         .then((ok) => {
           if (ok) {
             bypass.add(el);
-            el.click();
+            try {
+              el.click();
+            } finally {
+              bypass.delete(el);
+            }
           }
         });
     },

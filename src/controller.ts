@@ -36,7 +36,12 @@ export function createAgentUX(options: AgentUXOptions = {}): AgentUXInstance {
   const shadowRoot = host.attachShadow({ mode: "open" });
   (document.body ?? document.documentElement).appendChild(host);
 
-  const gate = createConfirmGate(shadowRoot);
+  let bar: ReturnType<typeof createCommandBar> | null = null;
+  let hints: ReturnType<typeof createKeyHints> | null = null;
+  const gate = createConfirmGate(shadowRoot, () => {
+    hints?.hide();
+    bar?.close();
+  });
   const reg = createActionRegistry({ webMcp: options.webMcp ?? true, confirm: gate.requestConfirmation });
   const bt = options.burstThreshold;
   const instant = createInstantMode({
@@ -46,7 +51,7 @@ export function createAgentUX(options: AgentUXOptions = {}): AgentUXInstance {
   const badge = createStateBadge({ shadowRoot, showPill: options.statePill ?? true });
 
   const cb = options.commandBar;
-  const bar =
+  bar =
     cb === false
       ? null
       : createCommandBar({
@@ -55,10 +60,12 @@ export function createAgentUX(options: AgentUXOptions = {}): AgentUXInstance {
           listActions: reg.listActions,
           dispatchAction: reg.dispatchAction,
           onActionsChange: reg.onActionsChange,
+          isBlocked: gate.isOpen,
+          onOpen: () => hints?.hide(),
         });
 
   const kh = options.keyHints;
-  const hints =
+  hints =
     kh === false
       ? null
       : createKeyHints({
@@ -66,6 +73,7 @@ export function createAgentUX(options: AgentUXOptions = {}): AgentUXInstance {
           shortcut: (typeof kh === "object" && kh.shortcut) || "Alt+/",
           charset: (typeof kh === "object" && kh.charset) || "asdfghjklqwertyuiop",
           dispatchAction: (id) => reg.dispatchAction(id),
+          isBlocked: () => gate.isOpen() || Boolean(bar?.isOpen()),
         });
 
   const decl = options.declarative === false ? null : createDeclarativeBinder({ registry: reg, confirmGate: gate });
@@ -84,7 +92,8 @@ export function createAgentUX(options: AgentUXOptions = {}): AgentUXInstance {
     "keydown",
     (e: KeyboardEvent) => {
       if (gate.isOpen() || bar?.isOpen() || hints?.isVisible()) return;
-      if (!(e.ctrlKey || e.metaKey || e.altKey) && isEditableNode(e.target)) return;
+      const path = e.composedPath?.() ?? [e.target];
+      if (!(e.ctrlKey || e.metaKey || e.altKey) && path.some(isEditableNode)) return;
       const hit = reg.listActions().find((a) => a.shortcut && matchesShortcut(e, a.shortcut));
       if (hit) {
         e.preventDefault();

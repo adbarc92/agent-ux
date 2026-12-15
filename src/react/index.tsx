@@ -15,6 +15,99 @@ import type {
   StateSnapshot,
 } from "../types.js";
 
+const IDLE_SNAPSHOT: StateSnapshot = { status: "idle", message: "" };
+
+interface ProviderBridge {
+  api: AgentUXInstance;
+  mount: () => void;
+  unmount: () => void;
+}
+
+function createProviderBridge(getOptions: () => AgentUXOptions | undefined): ProviderBridge {
+  let live: AgentUXInstance | null = null;
+  const instantSubs = new Set<(v: boolean) => void>();
+  const stateSubs = new Set<(s: StateSnapshot) => void>();
+  const actionSubs = new Set<(a: AgentAction[]) => void>();
+  const registeredActions = new Map<string, AgentAction>();
+  let unsubs: Array<() => void> = [];
+
+  const ensureLive = (): AgentUXInstance => {
+    if (live) return live;
+    const inst = createAgentUX(getOptions());
+    live = inst;
+    for (const action of registeredActions.values()) {
+      inst.registerAction(action);
+    }
+    unsubs = [
+      inst.onInstantModeChange((v) => instantSubs.forEach((cb) => cb(v))),
+      inst.onStateChange((s) => stateSubs.forEach((cb) => cb(s))),
+      inst.onActionsChange((a) => actionSubs.forEach((cb) => cb(a))),
+    ];
+    instantSubs.forEach((cb) => cb(inst.isInstantMode()));
+    stateSubs.forEach((cb) => cb(inst.getState()));
+    return inst;
+  };
+
+  const api: AgentUXInstance = {
+    registerAction: (action) => {
+      registeredActions.set(action.id, action);
+      const disposeLive = live ? live.registerAction(action) : undefined;
+      return () => {
+        if (registeredActions.get(action.id) === action) {
+          registeredActions.delete(action.id);
+        }
+        disposeLive?.();
+        if (live) live.unregisterAction(action.id);
+      };
+    },
+    unregisterAction: (id) => {
+      registeredActions.delete(id);
+      live?.unregisterAction(id);
+    },
+    dispatchAction: (id, input, opts) => ensureLive().dispatchAction(id, input, opts),
+    listActions: () => (live ? live.listActions() : Array.from(registeredActions.values())),
+    onActionsChange: (cb) => {
+      actionSubs.add(cb);
+      return () => actionSubs.delete(cb);
+    },
+    undoLast: () => (live ? live.undoLast() : Promise.resolve(false)),
+    undoCount: () => (live ? live.undoCount() : 0),
+    isInstantMode: () => (live ? live.isInstantMode() : false),
+    setInstantMode: (mode) => ensureLive().setInstantMode(mode),
+    onInstantModeChange: (cb) => {
+      instantSubs.add(cb);
+      return () => instantSubs.delete(cb);
+    },
+    openCommandBar: () => ensureLive().openCommandBar(),
+    closeCommandBar: () => live?.closeCommandBar(),
+    showHints: () => ensureLive().showHints(),
+    hideHints: () => live?.hideHints(),
+    setState: (status, message, scope) => ensureLive().setState(status, message, scope),
+    getState: () => (live ? live.getState() : IDLE_SNAPSHOT),
+    onStateChange: (cb) => {
+      stateSubs.add(cb);
+      return () => stateSubs.delete(cb);
+    },
+    requestConfirmation: (req) => ensureLive().requestConfirmation(req),
+    destroy: () => {
+      unsubs.forEach((u) => u());
+      unsubs = [];
+      live?.destroy();
+      live = null;
+    },
+  };
+
+  return {
+    api,
+    mount: () => {
+      ensureLive();
+    },
+    unmount: () => {
+      api.destroy();
+    },
+  };
+}
+
 const AgentUXContext = createContext<AgentUXInstance | null>(null);
 
 export interface AgentUXProviderProps {
@@ -29,17 +122,18 @@ export function AgentUXProvider({
   const optsRef = useRef(options);
   optsRef.current = options;
 
-  const instance = useMemo(() => createAgentUX(optsRef.current), []);
+  const bridge = useMemo(() => createProviderBridge(() => optsRef.current), []);
 
   useEffect(() => {
+    bridge.mount();
     return () => {
-      instance.destroy();
+      bridge.unmount();
     };
-  }, [instance]);
+  }, [bridge]);
 
   return React.createElement(
     AgentUXContext.Provider,
-    { value: instance },
+    { value: bridge.api },
     children,
   );
 }
@@ -91,7 +185,7 @@ export function useAgentState(): StateSnapshot & {
   const snapshot = useSyncExternalStore(
     (cb) => ux.onStateChange(cb),
     () => ux.getState(),
-    () => ({ status: "idle" as const, message: "" }),
+    () => IDLE_SNAPSHOT,
   );
   return {
     ...snapshot,

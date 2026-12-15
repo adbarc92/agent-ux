@@ -71,6 +71,104 @@ function scorePresence(
   };
 }
 
+interface ParsedTag {
+  tag: string;
+  attrs: string;
+  inner: string;
+  index: number;
+}
+
+function skipString(s: string, i: number): number {
+  const q = s[i]!;
+  i++;
+  while (i < s.length) {
+    if (s[i] === "\\") {
+      i += 2;
+      continue;
+    }
+    if (s[i] === q) return i + 1;
+    i++;
+  }
+  return i;
+}
+
+function scanTags(content: string, tagNames: Set<string>): ParsedTag[] {
+  const out: ParsedTag[] = [];
+  const openRe = /<([a-zA-Z][\w-]*)(?=[\s/>])/g;
+  let m: RegExpExecArray | null;
+  while ((m = openRe.exec(content)) !== null) {
+    const tag = m[1]!.toLowerCase();
+    if (!tagNames.has(tag)) continue;
+    let i = m.index + m[0].length;
+    let braceDepth = 0;
+    let selfClosing = false;
+    while (i < content.length) {
+      const ch = content[i]!;
+      if (ch === '"' || ch === "'" || ch === "`") {
+        i = skipString(content, i);
+        continue;
+      }
+      if (ch === "{") {
+        braceDepth++;
+        i++;
+        continue;
+      }
+      if (ch === "}" && braceDepth > 0) {
+        braceDepth--;
+        i++;
+        continue;
+      }
+      if (braceDepth === 0 && ch === ">") {
+        selfClosing = content[i - 1] === "/";
+        break;
+      }
+      i++;
+    }
+    if (i >= content.length) continue;
+    const attrs = content.slice(m.index + m[0].length, selfClosing ? i - 1 : i);
+    if (selfClosing) {
+      out.push({ tag, attrs, inner: "", index: m.index });
+      continue;
+    }
+    const closeRe = new RegExp(`</${tag}\\s*>`, "gi");
+    closeRe.lastIndex = i + 1;
+    const cm = closeRe.exec(content);
+    if (!cm) continue;
+    out.push({
+      tag,
+      attrs,
+      inner: content.slice(i + 1, cm.index),
+      index: m.index,
+    });
+  }
+  return out;
+}
+
+function scanActionObjectBodies(content: string): Array<{ body: string; index: number }> {
+  const out: Array<{ body: string; index: number }> = [];
+  const callRe = /\b(?:registerAction|useAgentAction)\s*\(\s*\{/g;
+  let m: RegExpExecArray | null;
+  while ((m = callRe.exec(content)) !== null) {
+    let i = m.index + m[0].length;
+    let depth = 1;
+    const start = i;
+    while (i < content.length && depth > 0) {
+      const ch = content[i]!;
+      if (ch === '"' || ch === "'" || ch === "`") {
+        i = skipString(content, i);
+        continue;
+      }
+      if (ch === "{") depth++;
+      else if (ch === "}") depth--;
+      i++;
+    }
+    if (depth === 0) {
+      out.push({ body: content.slice(start, i - 1), index: m.index });
+    }
+  }
+  return out;
+}
+
 function parseDurationMs(raw: string): number {
   const m = raw.trim().match(/^([\d.]+)\s*(ms|s)$/i);
   if (!m) return 0;
@@ -166,27 +264,23 @@ export function evaluateRules(ctx: ScanContext): AuditRuleResult[] {
   const reducedMotionStatus: AuditRuleStatus =
     hasReducedMotionCss || hasAgentUXImport ? "pass" : "fail";
 
-  // 5. labeled-icon-controls
+  // 5. labeled-icon-controls (quote/brace-aware tag scan handles JSX arrow handlers)
   const iconFindings: AuditFinding[] = [];
-  const btnRe = /<(button|a)\b([^>]*)>([\s\S]*?)<\/\1>/gi;
+  const btnTags = new Set(["button", "a"]);
   for (const f of ctx.markupFiles) {
-    let m: RegExpExecArray | null;
-    btnRe.lastIndex = 0;
-    while ((m = btnRe.exec(f.content)) !== null) {
-      const attrs = m[2]!;
-      const inner = m[3]!;
-      const hasSvgOrIcon = /<svg\b|<[A-Z]\w*Icon\b/.test(inner);
+    for (const el of scanTags(f.content, btnTags)) {
+      const hasSvgOrIcon = /<svg\b|<[A-Z]\w*Icon\b/.test(el.inner);
       if (!hasSvgOrIcon) continue;
-      if (/\b(aria-label|aria-labelledby|title|data-agent-label)\s*=/i.test(attrs)) continue;
-      const textOnly = inner
+      if (/\b(aria-label|aria-labelledby|title|data-agent-label)\s*=/i.test(el.attrs)) continue;
+      const textOnly = el.inner
         .replace(/<svg[\s\S]*?<\/svg>/gi, "")
         .replace(/<[^>]+>/g, "")
         .trim();
       if (!textOnly) {
         iconFindings.push({
           file: f.relPath,
-          line: lineAt(f.content, m.index, f.lineOffset),
-          snippet: snippetAt(f.content, m.index),
+          line: lineAt(f.content, el.index, f.lineOffset),
+          snippet: snippetAt(f.content, el.index),
         });
       }
     }
@@ -211,40 +305,31 @@ export function evaluateRules(ctx: ScanContext): AuditRuleResult[] {
   const destructiveFindings: AuditFinding[] = [];
   const destructiveWordRe = /\b(delete|remove|destroy|drop|reset|revoke|purge)\b/i;
   for (const f of ctx.markupFiles) {
-    let m: RegExpExecArray | null;
-    btnRe.lastIndex = 0;
-    while ((m = btnRe.exec(f.content)) !== null) {
-      const attrs = m[2]!;
-      const inner = m[3]!;
-      const textOnly = inner.replace(/<[^>]+>/g, " ").trim();
+    for (const el of scanTags(f.content, btnTags)) {
+      const textOnly = el.inner.replace(/<[^>]+>/g, " ").trim();
       if (!destructiveWordRe.test(textOnly)) continue;
       if (
-        /\b(data-agent-confirm|confirm|onConfirm)\b/i.test(attrs) ||
-        /\bwindow\.confirm\s*\(/.test(attrs)
+        /\b(data-agent-confirm|confirm|onConfirm)\b/i.test(el.attrs) ||
+        /\bwindow\.confirm\s*\(/.test(el.attrs)
       ) {
         continue;
       }
       destructiveFindings.push({
         file: f.relPath,
-        line: lineAt(f.content, m.index, f.lineOffset),
-        snippet: snippetAt(f.content, m.index),
+        line: lineAt(f.content, el.index, f.lineOffset),
+        snippet: snippetAt(f.content, el.index),
       });
     }
   }
-  // Also check registerAction/useAgentAction objects in JS/TS/JSX/TSX with destructive titles lacking destructive: true
-  const regActionRe = /\b(?:registerAction|useAgentAction)\s*\(\s*\{([\s\S]*?)\}\s*\)/g;
   for (const f of allCode) {
-    let m: RegExpExecArray | null;
-    regActionRe.lastIndex = 0;
-    while ((m = regActionRe.exec(f.content)) !== null) {
-      const body = m[1]!;
+    for (const { body, index } of scanActionObjectBodies(f.content)) {
       const titleMatch = body.match(/\btitle\s*:\s*["'`]([^"'`]+)["'`]/);
       if (!titleMatch || !destructiveWordRe.test(titleMatch[1]!)) continue;
       if (!/\bdestructive\s*:\s*true\b/.test(body)) {
         destructiveFindings.push({
           file: f.relPath,
-          line: lineAt(f.content, m.index, f.lineOffset),
-          snippet: snippetAt(f.content, m.index),
+          line: lineAt(f.content, index, f.lineOffset),
+          snippet: snippetAt(f.content, index),
         });
       }
     }

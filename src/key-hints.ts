@@ -6,6 +6,7 @@ export interface KeyHintsOptions {
   shortcut: string;
   charset: string;
   dispatchAction: (id: string) => Promise<unknown>;
+  isBlocked?: () => boolean;
 }
 
 export interface KeyHintsController {
@@ -21,14 +22,18 @@ const SEL =
 
 function codesFor(n: number, cs: string): string[] {
   const c = cs || "asdfghjkl";
+  let len = 1;
+  while (c.length ** len < n) len++;
   const out: string[] = [];
-  if (n <= c.length) {
-    for (let i = 0; i < n; i++) out.push(c[i]!);
-    return out;
-  }
-  for (let i = 0; i < c.length && out.length < n; i++) {
-    for (let j = 0; j < c.length && out.length < n; j++) out.push(c[i]! + c[j]!);
-  }
+  const build = (prefix: string) => {
+    if (out.length >= n) return;
+    if (prefix.length === len) {
+      out.push(prefix);
+      return;
+    }
+    for (let i = 0; i < c.length && out.length < n; i++) build(prefix + c[i]!);
+  };
+  build("");
   return out;
 }
 
@@ -51,10 +56,15 @@ export function createKeyHints(opts: KeyHintsOptions): KeyHintsController {
   };
 
   const show = () => {
+    if (opts.isBlocked?.()) return;
     hide();
+    const vw = window.innerWidth || 1024;
+    const vh = window.innerHeight || 768;
     const els = Array.from(document.querySelectorAll<HTMLElement>(SEL)).filter((el) => {
       const r = el.getBoundingClientRect();
-      return r.width > 0 && r.height > 0;
+      if (r.width <= 0 || r.height <= 0) return false;
+      if (r.bottom <= 0 || r.top >= vh || r.right <= 0 || r.left >= vw) return false;
+      return window.getComputedStyle?.(el)?.visibility !== "hidden";
     });
     if (!els.length) return;
     const codes = codesFor(els.length, opts.charset);
@@ -79,6 +89,7 @@ export function createKeyHints(opts: KeyHintsOptions): KeyHintsController {
     document,
     "keydown",
     (e: KeyboardEvent) => {
+      if (opts.isBlocked?.()) return;
       if (matchesShortcut(e, opts.shortcut)) {
         e.preventDefault();
         e.stopPropagation();
@@ -92,7 +103,7 @@ export function createKeyHints(opts: KeyHintsOptions): KeyHintsController {
         hide();
         return;
       }
-      if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
+      if (typeof e.key !== "string" || e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
       const ch = e.key.toLowerCase();
       if (!opts.charset.toLowerCase().includes(ch)) return;
       e.preventDefault();

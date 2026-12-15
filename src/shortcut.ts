@@ -1,4 +1,5 @@
 export function matchesShortcut(e: KeyboardEvent, shortcut: string): boolean {
+  if (typeof e.key !== "string") return false;
   const parts = shortcut.toLowerCase().split("+").map((p) => p.trim()).filter(Boolean);
   const key = parts.pop();
   if (!key) return false;

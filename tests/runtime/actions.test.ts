@@ -166,6 +166,36 @@ describe("ActionRegistry & WebMCP bridge", () => {
     expect(confirm).toHaveBeenCalledTimes(2);
   });
 
+  it("Finding #4: WebMCP tool returns { ok: false, cancelled: true } when destructive confirmation is denied or aborted", async () => {
+    const registered = new Map<string, ModelContextTool>();
+    (document as unknown as Record<string, unknown>).modelContext = {
+      registerTool: (t: ModelContextTool) => registered.set(t.name, t),
+      unregisterTool: (name: string) => registered.delete(name),
+    };
+
+    const registry = createActionRegistry({
+      webMcp: true,
+      confirm: async () => false,
+    });
+    registry.registerAction({
+      id: "db.drop",
+      title: "Drop DB",
+      description: "Drops database",
+      destructive: true,
+      execute: () => ({ dropped: true }),
+    });
+
+    const tool = registered.get("db.drop")!;
+    const denied = await tool.execute({});
+    expect(JSON.parse(denied.content[0]!.text)).toEqual({ ok: false, cancelled: true });
+
+    const ac = new AbortController();
+    ac.abort();
+    const aborted = await tool.execute({}, { signal: ac.signal });
+    expect(JSON.parse(aborted.content[0]!.text)).toEqual({ ok: false, cancelled: true });
+    registry.destroy();
+  });
+
   it("records undo callbacks up to max 20 entries and runs LIFO on undoLast()", async () => {
     const undone: number[] = [];
     const registry = createActionRegistry({

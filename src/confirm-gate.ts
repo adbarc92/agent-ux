@@ -12,7 +12,10 @@ interface PendingConfirm {
   resolve: (ok: boolean) => void;
 }
 
-export function createConfirmGate(shadowRoot: ShadowRoot): ConfirmGateController {
+export function createConfirmGate(
+  shadowRoot: ShadowRoot,
+  onOpen?: () => void,
+): ConfirmGateController {
   ensureShadowStyle(shadowRoot);
   const queue: PendingConfirm[] = [];
   let active: PendingConfirm | null = null;
@@ -40,6 +43,7 @@ export function createConfirmGate(shadowRoot: ShadowRoot): ConfirmGateController
       return;
     }
     active = next;
+    onOpen?.();
 
     wrap = mk("div", "ov c");
     const dlg = mk("div", "box dlg", undefined, { role: "alertdialog", "aria-modal": "true" });
@@ -70,11 +74,13 @@ export function createConfirmGate(shadowRoot: ShadowRoot): ConfirmGateController
       window,
       "keydown",
       (e: KeyboardEvent) => {
-        if (e.key === "Escape" || e.key === "Enter") {
-          e.preventDefault();
-          e.stopPropagation();
-          done(e.key === "Enter");
-        }
+        if (e.key !== "Escape" && e.key !== "Enter") return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (e.repeat) return;
+        if (e.key === "Escape") return done(false);
+        const focused = shadowRoot.activeElement ?? e.composedPath?.()[0];
+        done(focused !== cancel);
       },
       true,
     );

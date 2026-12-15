@@ -50,30 +50,36 @@ export function createActionRegistry(opts: ActionRegistryOptions): ActionRegistr
     } catch {}
   };
 
-  const dispatchAction = async (
+  const dispatchCore = async (
     id: string,
     input: Record<string, unknown> = {},
     options: DispatchOptions = {},
-  ): Promise<unknown> => {
+  ): Promise<{ cancelled: boolean; value: unknown }> => {
     const a = map.get(id);
     if (!a) throw new Error(`Action "${id}" not found`);
     const signal = options.signal ?? new AbortController().signal;
-    if (signal.aborted) return;
+    if (signal.aborted) return { cancelled: true, value: undefined };
     if (
       a.destructive &&
       !options.skipConfirm &&
       (!(await opts.confirm({ title: a.title, message: a.confirmMessage || `Confirm "${a.title}"?`, signal })) ||
         signal.aborted)
     ) {
-      return;
+      return { cancelled: true, value: undefined };
     }
-    const res = await a.execute(input, { signal });
+    const value = await a.execute(input, { signal });
     if (a.undo) {
       undos.push(a.undo);
       if (undos.length > 20) undos.shift();
     }
-    return res;
+    return { cancelled: false, value };
   };
+
+  const dispatchAction = async (
+    id: string,
+    input: Record<string, unknown> = {},
+    options: DispatchOptions = {},
+  ): Promise<unknown> => (await dispatchCore(id, input, options)).value;
 
   const unregisterAction = (id: string) => {
     if (map.delete(id)) {
@@ -95,8 +101,13 @@ export function createActionRegistry(opts: ActionRegistryOptions): ActionRegistr
             inputSchema: a.inputSchema,
             outputSchema: a.outputSchema,
             execute: async (args, ctx) => {
-              const r = await dispatchAction(a.id, args ?? {}, { signal: ctx?.signal });
-              return { content: [{ type: "text", text: JSON.stringify(r === undefined ? { ok: true } : r) }] };
+              const r = await dispatchCore(a.id, args ?? {}, { signal: ctx?.signal });
+              const payload = r.cancelled
+                ? { ok: false, cancelled: true }
+                : r.value === undefined
+                  ? { ok: true }
+                  : r.value;
+              return { content: [{ type: "text", text: JSON.stringify(payload) }] };
             },
           });
           mcp.add(a.id);

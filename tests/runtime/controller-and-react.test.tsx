@@ -211,4 +211,124 @@ describe("agent-ux/react", () => {
 
     expect(document.querySelectorAll("[data-agent-ux-host]").length).toBe(0);
   });
+
+  it("Finding #1 & #9: AgentUXProvider works cleanly under React <StrictMode> with zero leaked hosts/styles and cached SSR snapshot", async () => {
+    (globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    let fired = 0;
+    function StrictChild() {
+      const { status, message, setState } = useAgentState();
+      useAgentAction({
+        id: "strict.ping",
+        title: "Strict Ping",
+        description: "Works after StrictMode remount",
+        execute: () => {
+          fired++;
+          setState("done", "Strict OK");
+        },
+      });
+      return <div data-testid="strict">{`${status}|${message}`}</div>;
+    }
+
+    await act(async () => {
+      root.render(
+        <React.StrictMode>
+          <AgentUXProvider>
+            <StrictChild />
+          </AgentUXProvider>
+        </React.StrictMode>,
+      );
+    });
+
+    expect(document.querySelectorAll("[data-agent-ux-host]").length).toBe(1);
+    expect(document.querySelectorAll("style[data-agent-ux-instant]").length).toBe(1);
+    const ux = (window as unknown as { __agentUX: AgentUXInstance }).__agentUX;
+    expect(ux.listActions().map((a) => a.id)).toContain("strict.ping");
+    expect(ux.listActions().map((a) => a.id)).toContain("agent-ux.undo");
+
+    await act(async () => {
+      await ux.dispatchAction("strict.ping");
+    });
+    expect(fired).toBe(1);
+    expect(container.textContent).toBe("done|Strict OK");
+
+    await act(async () => {
+      root.unmount();
+    });
+
+    expect(document.querySelectorAll("[data-agent-ux-host]").length).toBe(0);
+    expect(document.querySelectorAll("style[data-agent-ux-instant]").length).toBe(0);
+    expect((window as unknown as Record<string, unknown>).__agentUX).toBeUndefined();
+  });
+
+  it("Finding #5 & #7: blocks CommandBar/KeyHints during ConfirmGate, hides KeyHints when CommandBar opens, ignores bare shortcuts inside Shadow-DOM inputs, and never leaks bypass token on disabled element", async () => {
+    // 1. Disabled element bypass leak check (Finding #7)
+    const btn = document.createElement("button");
+    btn.dataset.agentConfirm = "Delete?";
+    let clicks = 0;
+    btn.addEventListener("click", () => clicks++);
+    document.body.appendChild(btn);
+
+    // 2. Shadow DOM input check (Finding #5)
+    const customHost = document.createElement("div");
+    document.body.appendChild(customHost);
+    const customShadow = customHost.attachShadow({ mode: "open" });
+    const shadowInput = document.createElement("input");
+    customShadow.appendChild(shadowInput);
+
+    let bareFired = 0;
+    const ux = createAgentUX();
+    ux.registerAction({
+      id: "bare.key",
+      title: "Bare Key",
+      description: "Triggers on 'x'",
+      shortcut: "x",
+      execute: () => {
+        bareFired++;
+      },
+    });
+
+    // Typing 'x' inside a third-party Shadow DOM input must NOT fire bare shortcut
+    shadowInput.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "x", bubbles: true, composed: true }),
+    );
+    expect(bareFired).toBe(0);
+
+    // ConfirmGate blocks Cmd+K and Alt+/
+    const pConfirm = ux.requestConfirmation({ title: "Danger", message: "Sure?" });
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }));
+    const host = document.querySelector("[data-agent-ux-host]")!;
+    expect(host.shadowRoot!.querySelector("[data-cmd-input]")).toBeNull();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(await pConfirm).toBe(false);
+
+    // Opening CommandBar hides open KeyHints
+    btn.getBoundingClientRect = () =>
+      ({ top: 10, left: 10, width: 80, height: 24, right: 90, bottom: 34, x: 10, y: 10, toJSON: () => {} }) as DOMRect;
+    ux.showHints();
+    expect(host.shadowRoot!.querySelector("[data-hint-code]")).not.toBeNull();
+    ux.openCommandBar();
+    expect(host.shadowRoot!.querySelector("[data-hint-code]")).toBeNull();
+    ux.closeCommandBar();
+
+    // Bypass token does not leak if element becomes disabled between confirmation and synthetic .click()
+    btn.click();
+    btn.disabled = true;
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await tick();
+    expect(clicks).toBe(0);
+
+    btn.disabled = false;
+    btn.click();
+    // Must prompt again instead of bypassing!
+    expect(host.shadowRoot!.querySelector('[role="alertdialog"]')).not.toBeNull();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await tick();
+    expect(clicks).toBe(0);
+
+    ux.destroy();
+  });
 });

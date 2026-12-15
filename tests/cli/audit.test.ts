@@ -189,4 +189,43 @@ describe("Static Audit CLI (10 Skydive-UX rules)", () => {
     expect(byId["aeo-llms-txt"]!.status).toBe("pass");
     expect(report.score).toBe(100);
   });
+
+  it("Finding #2: handles JSX arrow handlers (=>) and nested object literals inside registerAction() accurately", async () => {
+    const dir = makeFixture({
+      "llms.txt": "# App\n",
+      "src/styles.css": `@media (prefers-reduced-motion: reduce) { * { transition: none; } }`,
+      "src/Panel.tsx": `
+        import { createAgentUX } from "agent-ux";
+        const ux = createAgentUX();
+        ux.registerAction({
+          id: "item.purge",
+          title: "Purge Records",
+          description: "Deletes records",
+          execute: () => {
+            const payload = { ok: true };
+            return payload;
+          },
+          destructive: true,
+        });
+        export function Panel({ removeItem, resetCache, close }: any) {
+          return (
+            <div data-agent-state="idle">
+              <button onClick={() => removeItem("1")} data-agent-confirm="Sure?">Delete</button>
+              <button onClick={() => resetCache()}>Save Settings</button>
+              <button onClick={() => close()}><svg><path /></svg></button>
+            </div>
+          );
+        }
+      `,
+    });
+
+    const report = await auditDirectory(dir);
+    const byId = Object.fromEntries(report.rules.map((r) => [r.id, r]));
+
+    // Both Delete (guarded after =>) and Save Settings (resetCache in handler, not label) and Purge Records (destructive: true after nested {}) must PASS
+    expect(byId["guarded-destructive-actions"]!.status).toBe("pass");
+    // Unlabelled icon button with onClick={() => close()} MUST be caught (1 violation -> warn)
+    expect(byId["labeled-icon-controls"]!.status).toBe("warn");
+    expect(byId["labeled-icon-controls"]!.findingsCount).toBe(1);
+  });
 });
