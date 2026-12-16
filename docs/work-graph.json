@@ -208,7 +208,7 @@
       "title": "Implement optional live-URL Playwright audit subcommand",
       "kind": "task",
       "source": "docs/ROADMAP.md#v2-auditor",
-      "status": "todo",
+      "status": "done",
       "exec_class": "autonomous",
       "deps": [
         {

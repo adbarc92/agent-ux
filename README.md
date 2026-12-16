@@ -16,6 +16,30 @@ npx agent-ux audit .
 
 Outputs a deterministic **0–100 Skydive Readiness Score (Grade A–F)** across 10 rules with exact `file:line` findings and fix hints. Use `--json` or `--min-score 90` in CI.
 
+#### Live URL audit (optional, v0.2)
+
+```bash
+npx agent-ux audit https://localhost:3000 --min-score 80
+```
+
+Passing an `http://` or `https://` URL audits the rendered page in headless Chromium. It scores the same 10 rules from runtime measurements: computed transition timings, hover-vs-focus reveals, overlay occlusion, and Tab-burst layout shift. The audit is read-only and never clicks destructive controls or submits forms. Other URL schemes are rejected. Windows paths such as `C:\proj` are still audited as directories.
+
+| Flag (live only) | Default | Values |
+|---|---|---|
+| `--timeout <ms>` | `15000` | `1000`–`120000` |
+| `--wait-until <event>` | `load` | `load`, `domcontentloaded`, `networkidle` |
+| `--viewport <WxH>` | `1280x800` | e.g. `390x844` |
+
+Playwright is an **optional peer dependency** and is never bundled. Install it once:
+
+```bash
+npm install -D playwright && npx playwright install chromium
+# or, without a local install:
+npx -p agent-ux -p playwright agent-ux audit <url>
+```
+
+If Playwright or Chromium is missing, the command exits with code `1` and prints an install hint. With `--json`, it prints a `{ "error": "playwright_not_installed", ... }` envelope instead.
+
 ### 2. Install the runtime
 
 ```bash

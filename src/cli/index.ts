@@ -3,10 +3,29 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { auditDirectory, formatAuditTerminal } from "./audit.js";
 import { initSkill, type InitTarget } from "./init.js";
+import { auditUrl, type LiveAuditOptions, type WaitUntil } from "./live-audit.js";
 
 export interface CliIO {
   log: (msg: string) => void;
   error: (msg: string) => void;
+}
+
+/** Injectable seams for tests (e.g. a `loadPlaywright` that simulates a missing peer). */
+export interface CliDeps {
+  loadPlaywright?: LiveAuditOptions["loadPlaywright"];
+}
+
+const WAIT_UNTIL_VALUES = new Set<string>(["load", "domcontentloaded", "networkidle"]);
+
+/**
+ * Windows-safe audit target classification. Only http(s) URLs are live targets; any other
+ * explicit scheme of 2+ characters (`file:`, `javascript:`, `ftp:`, `data:`) is rejected.
+ * Single-letter "schemes" are drive letters (`C:\proj`, `D:/app`) and stay directories.
+ */
+export function classifyAuditTarget(target: string): "url" | "dir" | "unsupported-scheme" {
+  if (/^https?:\/\//i.test(target)) return "url";
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]+:/.test(target)) return "unsupported-scheme";
+  return "dir";
 }
 
 const VALID_TARGETS = new Set<InitTarget>([
@@ -35,6 +54,8 @@ const HELP = `agent-ux — Skydive-first, human-supplemental UI/UX toolkit
 
 Usage:
   agent-ux audit [dir] [--json] [--min-score <0-100>]
+  agent-ux audit <url> [--json] [--min-score <0-100>] [--timeout <ms>]
+                 [--wait-until load|domcontentloaded|networkidle] [--viewport <WxH>]
   agent-ux init [--target auto|claude|antigravity|cursor|codex|agents-md|all] [--dir <path>] [--force]
   agent-ux --version
   agent-ux --help`;
@@ -42,6 +63,7 @@ Usage:
 export async function runCli(
   argv: string[],
   io: CliIO = { log: console.log, error: console.error },
+  deps: CliDeps = {},
 ): Promise<number> {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === "--help" || cmd === "-h") {
@@ -54,9 +76,12 @@ export async function runCli(
   }
 
   if (cmd === "audit") {
-    let dir = ".";
+    let target = ".";
     let asJson = false;
     let minScore: number | null = null;
+    let timeout: number | null = null;
+    let waitUntil: WaitUntil | null = null;
+    let viewport: { width: number; height: number } | null = null;
 
     for (let i = 0; i < rest.length; i++) {
       const arg = rest[i]!;
@@ -69,15 +94,71 @@ export async function runCli(
           return 1;
         }
         minScore = val;
+      } else if (arg === "--timeout") {
+        const raw = rest[++i] ?? "";
+        const val = Number(raw);
+        if (!/^\d+$/.test(raw) || val < 1000 || val > 120000) {
+          io.error("Invalid --timeout value (expected integer ms in 1000-120000)");
+          return 1;
+        }
+        timeout = val;
+      } else if (arg === "--wait-until") {
+        const val = rest[++i] ?? "";
+        if (!WAIT_UNTIL_VALUES.has(val)) {
+          io.error("Invalid --wait-until value (expected load|domcontentloaded|networkidle)");
+          return 1;
+        }
+        waitUntil = val as WaitUntil;
+      } else if (arg === "--viewport") {
+        const m = /^(\d+)x(\d+)$/.exec(rest[++i] ?? "");
+        const width = m ? Number(m[1]) : 0;
+        const height = m ? Number(m[2]) : 0;
+        if (width < 1 || height < 1) {
+          io.error("Invalid --viewport value (expected <width>x<height>, e.g. 1280x800)");
+          return 1;
+        }
+        viewport = { width, height };
       } else if (!arg.startsWith("-")) {
-        dir = arg;
+        target = arg;
       } else {
         io.error(`Unknown option: ${arg}`);
         return 1;
       }
     }
 
-    const report = await auditDirectory(dir);
+    const kind = classifyAuditTarget(target);
+    if (kind === "unsupported-scheme") {
+      io.error(
+        `Unsupported audit target "${target}": only http:// and https:// URLs (or a directory) can be audited.`,
+      );
+      return 1;
+    }
+
+    if (kind === "url") {
+      const result = await auditUrl(target, {
+        ...(timeout !== null ? { timeout } : {}),
+        ...(waitUntil !== null ? { waitUntil } : {}),
+        ...(viewport !== null ? { viewport } : {}),
+        ...(deps.loadPlaywright ? { loadPlaywright: deps.loadPlaywright } : {}),
+      });
+      if (result.score === null) {
+        if (asJson) io.log(JSON.stringify(result, null, 2));
+        else io.error(result.message);
+        return 1;
+      }
+      io.log(asJson ? JSON.stringify(result, null, 2) : formatAuditTerminal(result));
+      if (minScore !== null && result.score < minScore) return 1;
+      return 0;
+    }
+
+    if (timeout !== null || waitUntil !== null || viewport !== null) {
+      io.error(
+        "--timeout, --wait-until and --viewport only apply to live URL targets (http:// or https://).",
+      );
+      return 1;
+    }
+
+    const report = await auditDirectory(target);
     io.log(asJson ? JSON.stringify(report, null, 2) : formatAuditTerminal(report));
     if (report.error === "no_ui_files" || report.score === null) return 2;
     if (minScore !== null && report.score < minScore) return 1;

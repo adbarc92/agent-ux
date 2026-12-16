@@ -30,44 +30,113 @@ function snippetAt(content: string, index: number): string {
   return content.slice(start, end).trim().slice(0, 120);
 }
 
-function scoreViolation(
-  id: string,
-  title: string,
-  findings: AuditFinding[],
-  fixHint: string,
-): AuditRuleResult {
+export interface RuleMeta {
+  readonly id: string;
+  readonly title: string;
+  readonly fixHint: string;
+}
+
+/**
+ * Shared metadata for the 10 Skydive-UX rules, in report order. Both the static
+ * auditor (`evaluateRules`) and the live-URL auditor (`live-audit.ts`) build their
+ * results from this single source of truth.
+ */
+export const RULE_META = {
+  hoverOnly: {
+    id: "no-hover-only-actions",
+    title: "No hover-only actions",
+    fixHint:
+      "Pair `:hover` visibility rules with `:focus-within` / `:focus-visible` or keep actions visible.",
+  },
+  dragOnly: {
+    id: "no-drag-only-controls",
+    title: "No drag-only controls",
+    fixHint:
+      "Pair `draggable`/`onDragStart` with keyboard handlers (`onKeyDown`) or `data-agent-action`.",
+  },
+  transitionLatency: {
+    id: "transition-latency",
+    title: "Low transition latency / instant override",
+    fixHint:
+      "Keep transitions <= 150ms or add `agent-ux` Instant Mode / `@media (prefers-reduced-motion: reduce)`.",
+  },
+  reducedMotion: {
+    id: "prefers-reduced-motion",
+    title: "Reduced-motion / Instant Mode support",
+    fixHint:
+      "Import `agent-ux` (Instant Mode) or add `@media (prefers-reduced-motion: reduce)`.",
+  },
+  iconLabels: {
+    id: "labeled-icon-controls",
+    title: "All icon controls labeled",
+    fixHint:
+      "Add `aria-label`, `title`, `data-agent-label`, or visible text to icon-only buttons/links.",
+  },
+  cursorFree: {
+    id: "cursor-free-surface",
+    title: "Cursor-free programmatic action surface",
+    fixHint:
+      "Expose actions via `agent-ux` (`registerAction` / `data-agent-action`) or WebMCP `document.modelContext`.",
+  },
+  destructive: {
+    id: "guarded-destructive-actions",
+    title: "Destructive actions guarded",
+    fixHint:
+      "Add `data-agent-confirm=\"...\"` or `destructive: true` to destructive buttons and actions.",
+  },
+  state: {
+    id: "video-legible-state",
+    title: "Video-legible explicit state signals",
+    fixHint:
+      "Expose state with `data-agent-state` / `setState()` or pair `aria-live` with `role=\"status\"`/`aria-busy`.",
+  },
+  overlays: {
+    id: "no-overlay-traps",
+    title: "No unguarded floating overlay traps",
+    fixHint:
+      "Mark high z-index fixed overlays with `role=\"dialog\"` + `aria-modal=\"true\"` and Escape dismissal.",
+  },
+  llmsTxt: {
+    id: "aeo-llms-txt",
+    title: "AEO machine-readable llms.txt present",
+    fixHint:
+      "Add a root `llms.txt` (or `public/llms.txt` / `docs/llms.txt`) describing your app and actions.",
+  },
+} as const satisfies Record<string, RuleMeta>;
+
+/** Violation-count scoring: 0 findings → pass (10), 1–2 → warn (5), 3+ → fail (0). */
+export function scoreViolation(meta: RuleMeta, findings: AuditFinding[]): AuditRuleResult {
   const count = findings.length;
   const status: AuditRuleStatus = count === 0 ? "pass" : count <= 2 ? "warn" : "fail";
   const score = status === "pass" ? 10 : status === "warn" ? 5 : 0;
   return {
-    id,
-    title,
+    id: meta.id,
+    title: meta.title,
     status,
     score,
     maxScore: 10,
     findingsCount: count,
     findings: findings.slice(0, 5),
-    fixHint,
+    fixHint: meta.fixHint,
   };
 }
 
-function scorePresence(
-  id: string,
-  title: string,
+/** Presence scoring: pass → 10, warn → 5, fail → 0. */
+export function scorePresence(
+  meta: RuleMeta,
   status: AuditRuleStatus,
-  fixHint: string,
   findings: AuditFinding[] = [],
 ): AuditRuleResult {
   const score = status === "pass" ? 10 : status === "warn" ? 5 : 0;
   return {
-    id,
-    title,
+    id: meta.id,
+    title: meta.title,
     status,
     score,
     maxScore: 10,
     findingsCount: findings.length,
     findings: findings.slice(0, 5),
-    fixHint,
+    fixHint: meta.fixHint,
   };
 }
 
@@ -400,65 +469,15 @@ export function evaluateRules(ctx: ScanContext): AuditRuleResult[] {
     existsSync(join(ctx.targetDir, "docs", "llms.txt"));
 
   return [
-    scoreViolation(
-      "no-hover-only-actions",
-      "No hover-only actions",
-      hoverFindings,
-      "Pair `:hover` visibility rules with `:focus-within` / `:focus-visible` or keep actions visible.",
-    ),
-    scoreViolation(
-      "no-drag-only-controls",
-      "No drag-only controls",
-      dragFindings,
-      "Pair `draggable`/`onDragStart` with keyboard handlers (`onKeyDown`) or `data-agent-action`.",
-    ),
-    scoreViolation(
-      "transition-latency",
-      "Low transition latency / instant override",
-      latencyFindings,
-      "Keep transitions <= 150ms or add `agent-ux` Instant Mode / `@media (prefers-reduced-motion: reduce)`.",
-    ),
-    scorePresence(
-      "prefers-reduced-motion",
-      "Reduced-motion / Instant Mode support",
-      reducedMotionStatus,
-      "Import `agent-ux` (Instant Mode) or add `@media (prefers-reduced-motion: reduce)`.",
-    ),
-    scoreViolation(
-      "labeled-icon-controls",
-      "All icon controls labeled",
-      iconFindings,
-      "Add `aria-label`, `title`, `data-agent-label`, or visible text to icon-only buttons/links.",
-    ),
-    scorePresence(
-      "cursor-free-surface",
-      "Cursor-free programmatic action surface",
-      cursorFreeStatus,
-      "Expose actions via `agent-ux` (`registerAction` / `data-agent-action`) or WebMCP `document.modelContext`.",
-    ),
-    scoreViolation(
-      "guarded-destructive-actions",
-      "Destructive actions guarded",
-      destructiveFindings,
-      "Add `data-agent-confirm=\"...\"` or `destructive: true` to destructive buttons and actions.",
-    ),
-    scorePresence(
-      "video-legible-state",
-      "Video-legible explicit state signals",
-      stateStatus,
-      "Expose state with `data-agent-state` / `setState()` or pair `aria-live` with `role=\"status\"`/`aria-busy`.",
-    ),
-    scoreViolation(
-      "no-overlay-traps",
-      "No unguarded floating overlay traps",
-      overlayFindings,
-      "Mark high z-index fixed overlays with `role=\"dialog\"` + `aria-modal=\"true\"` and Escape dismissal.",
-    ),
-    scorePresence(
-      "aeo-llms-txt",
-      "AEO machine-readable llms.txt present",
-      hasLlmsTxt ? "pass" : "fail",
-      "Add a root `llms.txt` (or `public/llms.txt` / `docs/llms.txt`) describing your app and actions.",
-    ),
+    scoreViolation(RULE_META.hoverOnly, hoverFindings),
+    scoreViolation(RULE_META.dragOnly, dragFindings),
+    scoreViolation(RULE_META.transitionLatency, latencyFindings),
+    scorePresence(RULE_META.reducedMotion, reducedMotionStatus),
+    scoreViolation(RULE_META.iconLabels, iconFindings),
+    scorePresence(RULE_META.cursorFree, cursorFreeStatus),
+    scoreViolation(RULE_META.destructive, destructiveFindings),
+    scorePresence(RULE_META.state, stateStatus),
+    scoreViolation(RULE_META.overlays, overlayFindings),
+    scorePresence(RULE_META.llmsTxt, hasLlmsTxt ? "pass" : "fail"),
   ];
 }
