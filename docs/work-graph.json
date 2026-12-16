@@ -1,0 +1,229 @@
+{
+  "repo": "agent-ux",
+  "roadmap": "docs/ROADMAP.md",
+  "built_from": "c2c813f",
+  "updated": "2026-12-15",
+  "constraints": [
+    {
+      "id": "K1",
+      "rule": "Public MIT repo: committed files contain zero references to private repositories, private planning weights, personal targets, or absolute local filesystem paths outside this repo.",
+      "learned_from": "owner"
+    },
+    {
+      "id": "K2",
+      "rule": "Core runtime (dist/index.js) keeps zero runtime dependencies and every change passes `npm run check` (typecheck + tsup build + vitest run), including the gzip bundle-size gate in tests/runtime/bundle-size.test.ts (< 7168 bytes).",
+      "learned_from": "code"
+    },
+    {
+      "id": "K3",
+      "rule": "No `npm publish` and no live GitHub Pages activation without an approved G-v01-launch gate.",
+      "learned_from": "spec"
+    }
+  ],
+  "omitted": [
+    {
+      "item": "core-5kb-trim",
+      "why": "Spec targets < 5 KB gzip but the enforced gate is < 7 KB (~6.5 KB actual). A trim is only scheduled if G-v01-launch picks option B; P-docs-reconcile records the current budget."
+    },
+    {
+      "item": "project-2-thin-adapter",
+      "why": "Design spec section 1 scopes the universal thin adapter for unmodified third-party apps as a separate project, out of scope for this repo."
+    },
+    {
+      "item": "visual-component-kit",
+      "why": "Non-goal per design spec section 2: agent-ux is a behavioral/interaction layer, not a themed component library."
+    },
+    {
+      "item": "hosted-backend-telemetry",
+      "why": "Non-goal per design spec section 2: no hosted backend, SaaS, telemetry, or API keys."
+    },
+    {
+      "item": "cjs-build",
+      "why": "Spec allows CJS only if cleanly supported; v0.1 ships ESM-only with Node >= 20 and no consumer has asked for CJS."
+    },
+    {
+      "item": "macos-ci-runner",
+      "why": "CLI paths go through node:path and ubuntu-latest covers POSIX behavior; add a macOS runner only if a macOS-specific bug appears."
+    },
+    {
+      "item": "launch-announcement",
+      "why": "Announcement posts are outward-facing and outside repo work; they follow P-v01-publish at owner discretion."
+    }
+  ],
+  "nodes": [
+    {
+      "id": "P-ci-pages",
+      "title": "Add CI (check + pack, Ubuntu/Windows x Node 20/22/24) and GitHub Pages workflows",
+      "kind": "task",
+      "source": "docs/ROADMAP.md#p-ci-pages",
+      "status": "todo",
+      "exec_class": "autonomous",
+      "deps": [],
+      "writes": [
+        ".github/workflows/ci.yml",
+        ".github/workflows/pages.yml"
+      ],
+      "done_when": "ci.yml runs `npm ci`, `npm run check` and `npm pack --dry-run` on push and pull_request across a matrix of ubuntu-latest and windows-latest x Node 20, 22, 24. pages.yml triggers on push to main (plus workflow_dispatch), runs `npm ci && npm run build` so docs/agent-ux.js is fresh, uploads docs/ with actions/upload-pages-artifact and deploys with actions/deploy-pages; the deploy job is gated on a repository variable (e.g. `vars.PAGES_ENABLED == 'true'`) so merging cannot go live before G-v01-launch. Neither workflow runs `npm publish`.",
+      "verify": "npm run check && npm pack --dry-run",
+      "undo": "cheap",
+      "size": "S"
+    },
+    {
+      "id": "P-docs-reconcile",
+      "title": "Reconcile design spec status and bundle-size target with shipped v0.1; scrub local paths",
+      "kind": "task",
+      "source": "docs/ROADMAP.md#p-docs-reconcile",
+      "status": "todo",
+      "exec_class": "autonomous",
+      "deps": [],
+      "writes": [
+        "docs/superpowers/specs/2026-12-14-agent-ux-design.md",
+        "docs/superpowers/plans/2026-12-14-agent-ux.md"
+      ],
+      "done_when": "Spec Status line reads 'Implemented (v0.1)'. Spec and plan state the enforced core budget as < 7 KB gzip (7168 bytes, tests/runtime/bundle-size.test.ts) with ~6.5 KB measured per README, and keep < 5 KB as an explicit stretch goal rather than a hard anti-goal. All absolute local filesystem paths are removed from both files (K1).",
+      "verify": "npm run check",
+      "undo": "cheap",
+      "size": "S"
+    },
+    {
+      "id": "P-demo-smoke",
+      "title": "Owner visual smoke test of the docs/index.html Before/After Playground",
+      "kind": "decision",
+      "source": "docs/ROADMAP.md#p-demo-smoke",
+      "status": "todo",
+      "exec_class": "computer-only",
+      "requires_gate": [
+        "web-ui",
+        "human-taste"
+      ],
+      "deps": [],
+      "writes": [
+        "outside:browser-demo-smoke"
+      ],
+      "open": [
+        "Does docs/index.html render cleanly with zero console errors in a current Chromium browser (after `npm run build` refreshes docs/agent-ux.js)?",
+        "Do Cmd/Ctrl+K Command Bar, Alt+/ Key Hints, the Instant Mode toggle, ConfirmGate (Enter / Escape / click) and Undo (Mod+Shift+Z) all behave as the README describes?",
+        "Does the Legacy vs Skydive-First toggle read clearly enough to record as the launch demo?"
+      ],
+      "decision_card": {
+        "options": {
+          "A": "Playground passes visual smoke; proceed to G-v01-launch",
+          "B": "Playground needs fixes; file follow-up task nodes before launch"
+        },
+        "default": "A",
+        "blast_radius": "None on its own (read-only browser check); the outcome informs G-v01-launch."
+      },
+      "done_when": "Owner records pass/fail for each listed feature.",
+      "verify": "Owner sign-off noted in docs/STATUS.md on the next status refresh.",
+      "undo": "cheap",
+      "size": "S"
+    },
+    {
+      "id": "G-v01-launch",
+      "title": "Owner authorizes public agent-ux@0.1.0 npm publish and GitHub Pages activation",
+      "kind": "gate",
+      "source": "docs/ROADMAP.md#g-v01-launch",
+      "status": "todo",
+      "exec_class": "remote-decision",
+      "deps": [
+        {
+          "on": "P-ci-pages",
+          "hard": true,
+          "why": "Launch requires green cross-platform CI and a ready Pages workflow."
+        },
+        {
+          "on": "P-demo-smoke",
+          "hard": false,
+          "why": "Visual smoke informs the launch call but does not block it."
+        }
+      ],
+      "writes": [
+        "outside:npm-and-pages-approval"
+      ],
+      "open": [
+        "Is the 7 KB core budget (~6.5 KB actual) acceptable for 0.1.0, or hold for the < 5 KB spec target?",
+        "Has P-docs-reconcile landed? pages.yml publishes all of docs/, including docs/superpowers/, so local paths must be scrubbed first (K1).",
+        "Is the `agent-ux` npm name still unclaimed at publish time?"
+      ],
+      "decision_card": {
+        "options": {
+          "A": "Publish agent-ux@0.1.0 to npm and enable GitHub Pages",
+          "B": "Hold until <5 KB trim or v0.2"
+        },
+        "default": "A",
+        "blast_radius": "prod-deploy"
+      },
+      "done_when": "Owner records option A or B.",
+      "verify": "Decision recorded in docs/STATUS.md.",
+      "undo": "cheap",
+      "size": "S"
+    },
+    {
+      "id": "P-v01-publish",
+      "title": "Publish agent-ux@0.1.0 to npm, tag v0.1.0, confirm Pages is live",
+      "kind": "task",
+      "source": "docs/ROADMAP.md#p-v01-publish",
+      "status": "todo",
+      "exec_class": "computer-only",
+      "requires_gate": [
+        "prod-deploy"
+      ],
+      "deps": [
+        {
+          "on": "G-v01-launch",
+          "hard": true,
+          "why": "npm versions cannot be reused once published and Pages goes public; both require explicit owner approval (K3)."
+        }
+      ],
+      "writes": [
+        "outside:npm-agent-ux",
+        "outside:github-pages"
+      ],
+      "done_when": "`npm view agent-ux version` prints 0.1.0; git tag v0.1.0 exists on the remote; https://adbarc92.github.io/agent-ux/llms.txt returns HTTP 200.",
+      "verify": "npm view agent-ux version",
+      "undo": "hard",
+      "size": "S"
+    },
+    {
+      "id": "V2-spec",
+      "title": "Author v0.2 spec: optional Playwright live-URL auditor (npx agent-ux audit <url>)",
+      "kind": "task",
+      "source": "docs/ROADMAP.md#v2-spec",
+      "status": "todo",
+      "exec_class": "autonomous",
+      "deps": [],
+      "writes": [
+        "docs/superpowers/specs/v0.2-live-url-auditor-design.md"
+      ],
+      "done_when": "Spec defines: CLI surface (`npx agent-ux audit <url>`, URL vs directory detection, --json / --min-score parity); which live checks run (computed transition/animation durations, hover-only DOM diffs, overlay occlusion, burst stability) and how they map onto the 10-rule 0-100 score; Playwright as an optional, user-installed dependency loaded via dynamic import with a clear install hint when absent; zero impact on dist/index.js and an empty `dependencies` field (K2); a local fixture-server test strategy. It also states whether V2-auditor's declared writes suffice or lists required additions (e.g. package.json peer/devDependency, tsup external).",
+      "verify": "npm run check && fresh-context review",
+      "undo": "cheap",
+      "size": "S"
+    },
+    {
+      "id": "V2-auditor",
+      "title": "Implement optional live-URL Playwright audit subcommand",
+      "kind": "task",
+      "source": "docs/ROADMAP.md#v2-auditor",
+      "status": "todo",
+      "exec_class": "autonomous",
+      "deps": [
+        {
+          "on": "V2-spec",
+          "hard": true,
+          "why": "Implementation follows the spec's CLI surface, scoring mapping and optional-dependency strategy."
+        }
+      ],
+      "writes": [
+        "src/cli/live-audit.ts",
+        "src/cli/index.ts",
+        "tests/cli/live-audit.test.ts",
+        "README.md"
+      ],
+      "done_when": "`agent-ux audit <url>` runs the spec's live checks and the tests pass against a local fixture server; without Playwright installed the command exits non-zero with an install hint; static directory audit output is unchanged; dist/index.js gzip size is unchanged and package.json `dependencies` stays empty; README documents the subcommand.",
+      "verify": "npm run check && fresh-context review",
+      "undo": "wide",
+      "size": "M"
+    }
+  ]
+}
