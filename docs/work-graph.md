@@ -4,9 +4,7 @@
 
 ## Ready now
 
-| Node | Title | Done when | Undo | Writes |
-|---|---|---|---|---|
-| **V2-auditor** | Implement optional live-URL Playwright audit subcommand | `agent-ux audit <url>` runs the spec's live checks and the tests pass against a local fixture server; without Playwright installed the command exits non-zero with an install hint; static directory audit output is unchanged; dist/index.js gzip size is unchanged and package.json `dependencies` stays empty; README documents the subcommand. | wide | src/cli/live-audit.ts, src/cli/index.ts, src/cli/rules.ts, src/cli/audit.ts, tsup.config.ts, package.json, package-lock.json, tests/cli/live-audit.test.ts, README.md |
+_No agent-ready tasks._
 
 ## Owner queue
 
@@ -16,12 +14,12 @@
 
 Earliest start along hard deps. Nodes in one wave may run in parallel unless listed under conflicts.
 
-- Wave 1: P-demo-smoke, G-v01-launch, V2-auditor
+- Wave 1: P-demo-smoke, G-v01-launch
 - Wave 2: P-v01-publish
 
 ## Critical path
 
-V2-auditor (weight 2; S=1, M=2, L=3)
+G-v01-launch → P-v01-publish (weight 1; S=1, M=2, L=3)
 
 ## Parallel conflicts
 
@@ -34,13 +32,10 @@ flowchart LR
   P_demo_smoke{{"P-demo-smoke: Owner visual smoke test of the docs/index.html Before/After Playground"}}:::ready
   G_v01_launch{{"G-v01-launch: Owner authorizes public agent-ux@0.1.0 npm publish and GitHub Pages activation"}}:::blocked
   P_v01_publish["P-v01-publish: Publish agent-ux@0.1.0 to npm, tag v0.1.0, confirm Pages is live"]:::blocked
-  V2_auditor["V2-auditor: Implement optional live-URL Playwright audit subcommand"]:::ready
   P_ci_pages["P-ci-pages: Add CI (check + pack, Ubuntu/Windows x Node 20/22/24) and GitHub Pages workflows"]:::done
-  V2_spec["V2-spec: Author v0.2 spec: optional Playwright live-URL auditor (npx agent-ux audit <url>)"]:::done
   P_ci_pages --> G_v01_launch
   P_demo_smoke -.-> G_v01_launch
   G_v01_launch --> P_v01_publish
-  V2_spec --> V2_auditor
   classDef done fill:#d9f2d9,stroke:#3a7d3a
   classDef ready fill:#dbe9ff,stroke:#2f5fb3
   classDef doing fill:#fff1c2,stroke:#a07800
@@ -106,7 +101,7 @@ Solid arrow = hard dep (blocks). Dashed = soft dep (preferred order). Hexagon = 
 
 ### V2-auditor — Implement optional live-URL Playwright audit subcommand
 
-- **Kind / status:** task · ready · size M
+- **Kind / status:** task · done · size M
 - **Source:** docs/ROADMAP.md#v2-auditor
 - **Depends on:**
   - V2-spec (hard): Implementation follows the spec's CLI surface, scoring mapping and optional-dependency strategy.

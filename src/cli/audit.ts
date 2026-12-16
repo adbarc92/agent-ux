@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { extname, join, relative, resolve } from "node:path";
 import type { AuditReport } from "../types.js";
+import type { LiveAuditReport } from "./live-audit.js";
 import { evaluateRules, type ScannedFile } from "./rules.js";
 
 const IGNORED_DIRS = new Set([
@@ -57,7 +58,7 @@ async function walk(dir: string, out: string[]): Promise<void> {
   }
 }
 
-function gradeFor(score: number): "A" | "B" | "C" | "D" | "F" {
+export function gradeFor(score: number): "A" | "B" | "C" | "D" | "F" {
   if (score >= 90) return "A";
   if (score >= 80) return "B";
   if (score >= 70) return "C";
@@ -116,13 +117,17 @@ export async function auditDirectory(targetDir: string): Promise<AuditReport> {
   };
 }
 
-export function formatAuditTerminal(report: AuditReport): string {
+export function formatAuditTerminal(report: AuditReport | LiveAuditReport): string {
   if (report.error === "no_ui_files" || report.score === null) {
     return `agent-ux audit: No scannable UI files found in ${report.targetDir}`;
   }
+  const targetLine =
+    "mode" in report && report.mode === "live"
+      ? `Target: ${report.targetUrl} (live browser audit)`
+      : `Target: ${report.targetDir} (${report.filesScanned} files scanned)`;
   const lines: string[] = [
     `agent-ux Skydive Readiness Audit — ${report.score}/100 (Grade ${report.grade})`,
-    `Target: ${report.targetDir} (${report.filesScanned} files scanned)`,
+    targetLine,
     "",
   ];
   for (const r of report.rules) {

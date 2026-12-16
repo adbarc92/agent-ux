@@ -50,6 +50,9 @@ if (existsSync("src/cli/index.ts")) {
     dts: false,
     minify: false,
     treeshake: true,
+    // Playwright is an optional, user-installed peer loaded via dynamic import()
+    // by the live-URL auditor; it must never be bundled into dist/cli.js.
+    external: ["playwright"],
     target: "node20",
     platform: "node",
     banner: {
