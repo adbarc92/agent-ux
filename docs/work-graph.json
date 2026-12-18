@@ -92,7 +92,7 @@
       "title": "Owner visual smoke test of the docs/index.html Before/After Playground",
       "kind": "decision",
       "source": "docs/ROADMAP.md#p-demo-smoke",
-      "status": "todo",
+      "status": "done",
       "exec_class": "computer-only",
       "requires_gate": [
         "web-ui",
@@ -118,7 +118,8 @@
       "done_when": "Owner records pass/fail for each listed feature.",
       "verify": "Owner sign-off noted in docs/STATUS.md on the next status refresh.",
       "undo": "cheap",
-      "size": "S"
+      "size": "S",
+      "note": "Cleared 2026-12-18 (agent-ux-demo-smoke completed 2026-12-17)."
     },
     {
       "id": "G-v01-launch",

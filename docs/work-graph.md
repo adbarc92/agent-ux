@@ -8,13 +8,13 @@ _No agent-ready tasks._
 
 ## Owner queue
 
-- **P-demo-smoke** (decision) Owner visual smoke test of the docs/index.html Before/After Playground — Does docs/index.html render cleanly with zero console errors in a current Chromium browser (after `npm run build` refreshes docs/agent-ux.js)?; Do Cmd/Ctrl+K Command Bar, Alt+/ Key Hints, the Instant Mode toggle, ConfirmGate (Enter / Escape / click) and Undo (Mod+Shift+Z) all behave as the README describes?; Does the Legacy vs Skydive-First toggle read clearly enough to record as the launch demo?
+- **G-v01-launch** (gate) Owner authorizes public agent-ux@0.1.0 npm publish and GitHub Pages activation — Is the 7 KB core budget (~6.5 KB actual) acceptable for 0.1.0, or hold for the < 5 KB spec target?; Has P-docs-reconcile landed? pages.yml publishes all of docs/, including docs/superpowers/, so local paths must be scrubbed first (K1).; Is the `agent-ux` npm name still unclaimed at publish time?
 
 ## Waves
 
 Earliest start along hard deps. Nodes in one wave may run in parallel unless listed under conflicts.
 
-- Wave 1: P-demo-smoke, G-v01-launch
+- Wave 1: G-v01-launch
 - Wave 2: P-v01-publish
 
 ## Critical path
@@ -29,10 +29,10 @@ _None._
 
 ```mermaid
 flowchart LR
-  P_demo_smoke{{"P-demo-smoke: Owner visual smoke test of the docs/index.html Before/After Playground"}}:::ready
-  G_v01_launch{{"G-v01-launch: Owner authorizes public agent-ux@0.1.0 npm publish and GitHub Pages activation"}}:::blocked
+  G_v01_launch{{"G-v01-launch: Owner authorizes public agent-ux@0.1.0 npm publish and GitHub Pages activation"}}:::ready
   P_v01_publish["P-v01-publish: Publish agent-ux@0.1.0 to npm, tag v0.1.0, confirm Pages is live"]:::blocked
   P_ci_pages["P-ci-pages: Add CI (check + pack, Ubuntu/Windows x Node 20/22/24) and GitHub Pages workflows"]:::done
+  P_demo_smoke{{"P-demo-smoke: Owner visual smoke test of the docs/index.html Before/After Playground"}}:::done
   P_ci_pages --> G_v01_launch
   P_demo_smoke -.-> G_v01_launch
   G_v01_launch --> P_v01_publish
@@ -66,13 +66,13 @@ Solid arrow = hard dep (blocks). Dashed = soft dep (preferred order). Hexagon = 
 
 ### P-demo-smoke — Owner visual smoke test of the docs/index.html Before/After Playground
 
-- **Kind / status:** decision · ready · size S
+- **Kind / status:** decision · done · size S
 - **Source:** docs/ROADMAP.md#p-demo-smoke
 - **Open:** Does docs/index.html render cleanly with zero console errors in a current Chromium browser (after `npm run build` refreshes docs/agent-ux.js)?; Do Cmd/Ctrl+K Command Bar, Alt+/ Key Hints, the Instant Mode toggle, ConfirmGate (Enter / Escape / click) and Undo (Mod+Shift+Z) all behave as the README describes?; Does the Legacy vs Skydive-First toggle read clearly enough to record as the launch demo?
 
 ### G-v01-launch — Owner authorizes public agent-ux@0.1.0 npm publish and GitHub Pages activation
 
-- **Kind / status:** gate · blocked · size S
+- **Kind / status:** gate · ready · size S
 - **Source:** docs/ROADMAP.md#g-v01-launch
 - **Depends on:**
   - P-ci-pages (hard): Launch requires green cross-platform CI and a ready Pages workflow.
