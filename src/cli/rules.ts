@@ -27,7 +27,9 @@ function snippetAt(content: string, index: number): string {
   const start = content.lastIndexOf("\n", index) + 1;
   const endIdx = content.indexOf("\n", index);
   const end = endIdx === -1 ? content.length : endIdx;
-  return content.slice(start, end).trim().slice(0, 120);
+  const clipped = content.slice(start, end).trim().slice(0, 120);
+  // Never leave a dangling high surrogate (half of an astral code point) at the cut.
+  return /[\uD800-\uDBFF]$/.test(clipped) ? clipped.slice(0, -1) : clipped;
 }
 
 export interface RuleMeta {
@@ -238,6 +240,25 @@ function scanActionObjectBodies(content: string): Array<{ body: string; index: n
   return out;
 }
 
+/** Length of leading whitespace, so a selector's position is its first real character. */
+function leadingWs(s: string): number {
+  return s.length - s.trimStart().length;
+}
+
+/**
+ * True when a label attribute is present with a usable value. Quoted literals must be
+ * non-blank; unquoted values and JSX expressions (`{...}`) are treated as labels.
+ */
+function hasNonEmptyLabelAttr(attrs: string): boolean {
+  const re = /\b(?:aria-label|aria-labelledby|title|data-agent-label)\s*=\s*(?:"([^"]*)"|'([^']*)'|(?=\S))/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(attrs)) !== null) {
+    const literal = m[1] ?? m[2];
+    if (literal === undefined || literal.trim() !== "") return true;
+  }
+  return false;
+}
+
 function parseDurationMs(raw: string): number {
   const m = raw.trim().match(/^([\d.]+)\s*(ms|s)$/i);
   if (!m) return 0;
@@ -272,7 +293,7 @@ export function evaluateRules(ctx: ScanContext): AuditRuleResult[] {
       if (/\b(display\s*:\s*(block|flex|inline|grid)|visibility\s*:\s*visible|opacity\s*:\s*1(\.0)?\b)/i.test(body)) {
         hoverFindings.push({
           file: f.relPath,
-          line: lineAt(f.content, m.index, f.lineOffset),
+          line: lineAt(f.content, m.index + leadingWs(m[1]!), f.lineOffset),
           snippet: `${selector.replace(/\s+/g, " ").slice(0, 70)} { ... }`,
         });
       }
@@ -340,7 +361,7 @@ export function evaluateRules(ctx: ScanContext): AuditRuleResult[] {
     for (const el of scanTags(f.content, btnTags)) {
       const hasSvgOrIcon = /<svg\b|<[A-Z]\w*Icon\b/.test(el.inner);
       if (!hasSvgOrIcon) continue;
-      if (/\b(aria-label|aria-labelledby|title|data-agent-label)\s*=/i.test(el.attrs)) continue;
+      if (hasNonEmptyLabelAttr(el.attrs)) continue;
       const textOnly = el.inner
         .replace(/<svg[\s\S]*?<\/svg>/gi, "")
         .replace(/<[^>]+>/g, "")
@@ -439,7 +460,7 @@ export function evaluateRules(ctx: ScanContext): AuditRuleResult[] {
         if (!hasDialogA11y) {
           overlayFindings.push({
             file: f.relPath,
-            line: lineAt(f.content, m.index, f.lineOffset),
+            line: lineAt(f.content, m.index + leadingWs(m[1]!), f.lineOffset),
             snippet: `${selector.replace(/\s+/g, " ").slice(0, 70)} { ... }`,
           });
         }

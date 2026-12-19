@@ -88,8 +88,9 @@ export async function runCli(
       if (arg === "--json") {
         asJson = true;
       } else if (arg === "--min-score") {
-        const val = Number(rest[++i]);
-        if (Number.isNaN(val) || val < 0 || val > 100) {
+        const raw = rest[++i] ?? "";
+        const val = Number(raw);
+        if (raw.trim() === "" || Number.isNaN(val) || val < 0 || val > 100) {
           io.error("Invalid --min-score value (expected 0-100)");
           return 1;
         }
@@ -113,7 +114,7 @@ export async function runCli(
         const m = /^(\d+)x(\d+)$/.exec(rest[++i] ?? "");
         const width = m ? Number(m[1]) : 0;
         const height = m ? Number(m[2]) : 0;
-        if (width < 1 || height < 1) {
+        if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) {
           io.error("Invalid --viewport value (expected <width>x<height>, e.g. 1280x800)");
           return 1;
         }

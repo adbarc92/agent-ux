@@ -18,6 +18,7 @@ export interface LiveAuditReport extends AuditReport {
 export type LiveAuditErrorCode =
   | "playwright_not_installed"
   | "browser_not_installed"
+  | "browser_context_failed"
   | "navigation_failed"
   | "http_error";
 
@@ -711,8 +712,13 @@ export async function auditUrl(url: string, options: LiveAuditOptions = {}): Pro
       );
     }
 
-    const context = await browser.newContext({ viewport });
-    const page = await context.newPage();
+    let page: Page;
+    try {
+      const context = await browser.newContext({ viewport });
+      page = await context.newPage();
+    } catch (err) {
+      return failure(url, "browser_context_failed", `Failed to create browser context: ${firstLine(err)}`);
+    }
     page.setDefaultNavigationTimeout(timeout);
     page.setDefaultTimeout(Math.min(1500, Math.floor(timeout / 5)));
 
