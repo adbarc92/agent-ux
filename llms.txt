@@ -7,6 +7,7 @@
 ## Install & CLI
 - `npm install agent-ux` — Browser runtime (`agent-ux`) and optional React hooks (`agent-ux/react`)
 - `npx agent-ux audit [dir] [--json] [--min-score 90]` — 0–100 Skydive Readiness Score across 10 rules
+- `npx agent-ux audit <url> [--json] [--min-score 80] [--timeout <ms>] [--wait-until load|domcontentloaded|networkidle] [--viewport <WxH>]` — v0.2 live-URL auditor; Playwright is an optional peer dependency, never bundled (`npm install -D playwright && npx playwright install chromium`)
 - `npx agent-ux init [--target auto|claude|antigravity|codex|cursor|agents-md|all]` — Install bundled coding-agent skill
 
 ## Core Documentation
