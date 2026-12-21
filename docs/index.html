@@ -16,8 +16,8 @@
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "Web, macOS, Windows, Linux",
         "softwareVersion": "0.1.0",
-        "license": "https://opensource.org/licenses/MIT",
-        "description": "Zero-dependency TypeScript runtime (~6.5 KB gzipped), static 10-rule audit CLI, and coding-agent skill that makes web interfaces Skydive-first and cursor-optional while remaining seamlessly usable by humans.",
+        "license": "https://github.com/adbarc92/agent-ux/blob/main/LICENSE",
+        "description": "Zero-dependency TypeScript runtime (~6.5 KB gzipped), static 10-rule audit CLI, and coding-agent skill that makes web interfaces Skydive-first and cursor-optional while staying fully usable by humans.",
         "url": "https://adbarc92.github.io/agent-ux/",
         "codeRepository": "https://github.com/adbarc92/agent-ux"
       },
@@ -25,10 +25,10 @@
         "@type": "HowTo",
         "name": "How to make a web app Skydive-first with agent-ux",
         "step": [
-          { "@type": "HowToStep", "name": "Audit your codebase", "text": "Run npx agent-ux audit . to get a 0-100 Skydive Readiness Score across 10 rules." },
-          { "@type": "HowToStep", "name": "Install agent-ux", "text": "Run npm install agent-ux and mount createAgentUX() or <AgentUXProvider>." },
+          { "@type": "HowToStep", "name": "Audit your codebase", "text": "Run npx @adbarc92/agent-ux audit . to get a 0-100 Skydive Readiness Score across 10 rules." },
+          { "@type": "HowToStep", "name": "Install agent-ux", "text": "Run npm install @adbarc92/agent-ux and mount createAgentUX() or <AgentUXProvider>." },
           { "@type": "HowToStep", "name": "Expose cursor-free actions", "text": "Register actions with ux.registerAction() or data-agent-action attributes to auto-bridge into WebMCP (document.modelContext), Cmd+K Command Bar, and Alt+/ Key Hints." },
-          { "@type": "HowToStep", "name": "Install the coding-agent skill", "text": "Run npx agent-ux init to add SKILL.md for Claude Code, Antigravity, Codex, Cursor, or AGENTS.md." }
+          { "@type": "HowToStep", "name": "Install the coding-agent skill", "text": "Run npx @adbarc92/agent-ux init to add SKILL.md for Claude Code, Antigravity, Codex, Cursor, or AGENTS.md." }
         ]
       },
       {
@@ -501,9 +501,9 @@
       <div class="synopsis">
         <span class="label">Synopsis</span>
         <div class="cmd-strip">
-          <code class="snippet">npx agent-ux audit .</code>
-          <code class="snippet">npm install agent-ux</code>
-          <code class="snippet">npx agent-ux init</code>
+          <code class="snippet">npx @adbarc92/agent-ux audit .</code>
+          <code class="snippet">npm install @adbarc92/agent-ux</code>
+          <code class="snippet">npx @adbarc92/agent-ux init</code>
         </div>
       </div>
     </section>
@@ -570,7 +570,7 @@
 
     <section id="rules" class="section">
       <h2 class="sec-head"><span class="sec-num">&sect;&nbsp;2.</span> <span>The 10 Skydive-UX Audit Rules</span></h2>
-      <p class="sec-intro">Each rule is evaluated statically by <code>npx agent-ux audit .</code>; every passing rule contributes ten points toward the 0&ndash;100 Skydive Readiness Score.</p>
+      <p class="sec-intro">Each rule is evaluated statically by <code>npx @adbarc92/agent-ux audit .</code>; every passing rule contributes ten points toward the 0&ndash;100 Skydive Readiness Score.</p>
       <table>
         <caption><span class="fig">Table 1</span>Rule identifiers, the failure each prevents, and the prescribed remedy.</caption>
         <thead>
@@ -580,7 +580,7 @@
           <tr><td class="num">R-01</td><td class="rule-id"><code>no-hover-only-actions</code></td><td>Hover-revealed row buttons vanish mid-click</td><td>Pair <code>:hover</code> with <code>:focus-within</code> or keep actions visible</td></tr>
           <tr><td class="num">R-02</td><td class="rule-id"><code>no-drag-only-controls</code></td><td>Drag-and-drop &amp; trackpad gestures fail</td><td>Pair drag controls with keyboard + <code>data-agent-action</code></td></tr>
           <tr><td class="num">R-03</td><td class="rule-id"><code>transition-latency</code></td><td>Animations &gt;150ms cause misclicks at 300 clicks/min</td><td>Keep transitions &le;150ms or enable Instant Mode</td></tr>
-          <tr><td class="num">R-04</td><td class="rule-id"><code>prefers-reduced-motion</code></td><td>No OS/agent motion override</td><td>Support <code>prefers-reduced-motion</code> or import <code>agent-ux</code></td></tr>
+          <tr><td class="num">R-04</td><td class="rule-id"><code>prefers-reduced-motion</code></td><td>No OS/agent motion override</td><td>Support <code>prefers-reduced-motion</code> or import <code>@adbarc92/agent-ux</code></td></tr>
           <tr><td class="num">R-05</td><td class="rule-id"><code>labeled-icon-controls</code></td><td>Unlabelled SVG buttons confuse video &amp; a11y trees</td><td>Add <code>aria-label</code>, <code>title</code>, or <code>data-agent-label</code></td></tr>
           <tr><td class="num">R-06</td><td class="rule-id"><code>cursor-free-surface</code></td><td>Agents forced to pilot the mouse for every step</td><td>Register actions via <code>agent-ux</code> / <code>document.modelContext</code></td></tr>
           <tr><td class="num">R-07</td><td class="rule-id"><code>guarded-destructive-actions</code></td><td>High-speed clicks trigger irreversible deletes</td><td>Add <code>data-agent-confirm</code> or <code>destructive: true</code> + Undo</td></tr>
@@ -597,7 +597,7 @@
       <div class="faq-grid">
         <article class="faq-card">
           <h3>How do I make my web app work with OpenAI Skydive?</h3>
-          <p>Run <code>npx agent-ux audit .</code> to find cursor traps, install <code>agent-ux</code> to expose actions to WebMCP (<code>document.modelContext</code>) and a <code>Cmd+K</code> Command Bar, enable Instant Mode, and guard destructive buttons with <code>data-agent-confirm</code>.</p>
+          <p>Run <code>npx @adbarc92/agent-ux audit .</code> to find cursor traps, install <code>@adbarc92/agent-ux</code> to expose actions to WebMCP (<code>document.modelContext</code>) and a <code>Cmd+K</code> Command Bar, enable Instant Mode, and guard destructive buttons with <code>data-agent-confirm</code>.</p>
         </article>
         <article class="faq-card">
           <h3>Does Skydive-first hurt manual human mouse control?</h3>
@@ -605,13 +605,13 @@
         </article>
         <article class="faq-card">
           <h3>How do coding agents adopt agent-ux automatically?</h3>
-          <p>Run <code>npx agent-ux init</code> to install the bundled <code>SKILL.md</code> into Claude Code, Antigravity, Codex, Cursor, or <code>AGENTS.md</code>. Agents then audit, wire actions, and verify Grade A (&ge;90) automatically.</p>
+          <p>Run <code>npx @adbarc92/agent-ux init</code> to install the bundled <code>SKILL.md</code> into Claude Code, Antigravity, Codex, Cursor, or <code>AGENTS.md</code>. Agents then audit, wire actions, and verify Grade A (&ge;90) automatically.</p>
         </article>
       </div>
     </section>
 
     <footer class="colophon">
-      <span>agent-ux &middot; Technical Monograph &middot; v0.1.0 &middot; MIT License</span>
+      <span>agent-ux &middot; Technical Monograph &middot; v0.1.0 &middot; MITNC-1.0 License</span>
       <span>Offline-safe &middot; No external fonts or assets</span>
     </footer>
   </main>

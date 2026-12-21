@@ -12,19 +12,40 @@ describe("AEO assets & docs self-audit", () => {
     expect(rootLlms).toBe(docsLlms);
     expect(rootLlms).toContain("# agent-ux");
     expect(rootLlms).toContain("Skydive");
+    expect(rootLlms).toContain("npm install @adbarc92/agent-ux");
+    expect(rootLlms).toContain("npx @adbarc92/agent-ux audit");
+    expect(rootLlms).toContain("MITNC-1.0");
 
     const rootFull = readFileSync(resolve(ROOT, "llms-full.txt"), "utf8");
     const docsFull = readFileSync(resolve(ROOT, "docs", "llms-full.txt"), "utf8");
     expect(rootFull).toBe(docsFull);
     expect(rootFull).toContain("document.modelContext");
+    expect(rootFull).toContain('from "@adbarc92/agent-ux"');
+    expect(rootFull).toContain("MITNC-1.0");
   });
 
   it("README.md exists and opens with AEO-ready Skydive-first definition and quickstart", () => {
     const readme = readFileSync(resolve(ROOT, "README.md"), "utf8");
-    expect(readme).toContain("npm install agent-ux");
-    expect(readme).toContain("npx agent-ux audit");
-    expect(readme).toContain("npx agent-ux init");
+    expect(readme).toContain("npm install @adbarc92/agent-ux");
+    expect(readme).toContain("npx @adbarc92/agent-ux audit");
+    expect(readme).toContain("npx @adbarc92/agent-ux init");
+    expect(readme).toContain('from "@adbarc92/agent-ux"');
+    expect(readme).toContain('from "@adbarc92/agent-ux/react"');
     expect(readme).toContain("Skydive");
+    expect(readme).toContain("MITNC-1.0 (LicenseRef-MITNC-1.0)");
+  });
+
+  it("package.json is scoped to @adbarc92/agent-ux with the agent-ux binary and zero runtime dependencies", () => {
+    const pkg = JSON.parse(readFileSync(resolve(ROOT, "package.json"), "utf8")) as {
+      name?: string;
+      license?: string;
+      bin?: Record<string, string>;
+      dependencies?: Record<string, string>;
+    };
+    expect(pkg.name).toBe("@adbarc92/agent-ux");
+    expect(pkg.license).toBe("LicenseRef-MITNC-1.0");
+    expect(pkg.bin).toEqual({ "agent-ux": "./dist/cli.js" });
+    expect(Object.keys(pkg.dependencies ?? {})).toHaveLength(0);
   });
 
   it("docs/index.html contains valid JSON-LD for SoftwareApplication, FAQPage, and HowTo", () => {

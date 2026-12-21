@@ -1,19 +1,20 @@
 # agent-ux
 
-> Zero-dependency TypeScript runtime (~6.5 KB gzipped), static 10-rule audit CLI, and coding-agent skill that makes web interfaces Skydive-first and cursor-optional while remaining seamlessly usable by humans.
+> Zero-dependency TypeScript runtime (~6.5 KB gzipped), static 10-rule audit CLI, and coding-agent skill that makes web interfaces Skydive-first and cursor-optional while staying fully usable by humans.
 
 `agent-ux` bridges app actions into W3C WebMCP (`document.modelContext` with `navigator.modelContext` fallback), adds a Shadow-DOM `Cmd+K` Command Bar, toggleable `Alt+/` Key Hints, human-safe Instant Mode, video-legible state badges, and unmistakable Confirmation Gates with Undo.
 
 ## Install & CLI
-- `npm install agent-ux` — Browser runtime (`agent-ux`) and optional React hooks (`agent-ux/react`)
-- `npx agent-ux audit [dir] [--json] [--min-score 90]` — 0–100 Skydive Readiness Score across 10 rules
-- `npx agent-ux audit <url> [--json] [--min-score 80] [--timeout <ms>] [--wait-until load|domcontentloaded|networkidle] [--viewport <WxH>]` — v0.2 live-URL auditor; Playwright is an optional peer dependency, never bundled (`npm install -D playwright && npx playwright install chromium`)
-- `npx agent-ux init [--target auto|claude|antigravity|codex|cursor|agents-md|all]` — Install bundled coding-agent skill
+- `npm install @adbarc92/agent-ux` — Browser runtime (`@adbarc92/agent-ux`) and optional React hooks (`@adbarc92/agent-ux/react`); the installed CLI binary is `agent-ux`
+- `npx @adbarc92/agent-ux audit [dir] [--json] [--min-score 90]` — 0–100 Skydive Readiness Score across 10 rules
+- `npx @adbarc92/agent-ux audit <url> [--json] [--min-score 80] [--timeout <ms>] [--wait-until load|domcontentloaded|networkidle] [--viewport <WxH>]` — v0.2 live-URL auditor; Playwright is an optional peer dependency, never bundled (`npm install -D playwright && npx playwright install chromium`)
+- `npx @adbarc92/agent-ux init [--target auto|claude|antigravity|codex|cursor|agents-md|all]` — Install bundled coding-agent skill
 
 ## Core Documentation
 - [Interactive Playground & Spec](https://adbarc92.github.io/agent-ux/): Live Before/After Skydive-First task-board demo + FAQ
 - [README](https://github.com/adbarc92/agent-ux/blob/main/README.md): Quickstart, API reference, and 10 audit rules
 - [Bundled Agent Skill](https://github.com/adbarc92/agent-ux/blob/main/skills/agent-ux/SKILL.md): Drop-in `SKILL.md` for Claude Code, Antigravity, Codex, and Cursor
+- [License](https://github.com/adbarc92/agent-ux/blob/main/LICENSE): MITNC-1.0 (LicenseRef-MITNC-1.0)
 
 ## Optional
 - [Full Documentation Dump](https://adbarc92.github.io/agent-ux/llms-full.txt): Complete spec, runtime API, React hooks, CLI options, and 10 rules in one markdown file

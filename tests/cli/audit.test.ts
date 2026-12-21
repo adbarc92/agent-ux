@@ -190,6 +190,27 @@ describe("Static Audit CLI (10 Skydive-UX rules)", () => {
     expect(report.score).toBe(100);
   });
 
+  it.each([
+    ['import { createAgentUX } from "@adbarc92/agent-ux";'],
+    ["import { AgentUXProvider } from '@adbarc92/agent-ux/react';"],
+    ['const { createAgentUX } = require("@adbarc92/agent-ux");'],
+    ['import { createAgentUX } from "agent-ux";'],
+  ])("prefers-reduced-motion passes for a scoped or legacy runtime import: %s", async (importLine) => {
+    const dir = makeFixture({ "src/App.tsx": `${importLine}\nexport const App = () => <main />;\n` });
+    const report = await auditDirectory(dir);
+    const byId = Object.fromEntries(report.rules.map((r) => [r.id, r]));
+    expect(byId["prefers-reduced-motion"]!.status).toBe("pass");
+  });
+
+  it("prefers-reduced-motion still fails for look-alike packages that are not agent-ux", async () => {
+    const dir = makeFixture({
+      "src/App.tsx": `import { x } from "@someone-else/agent-ux";\nimport { y } from "agent-ux-lite";\nexport const App = () => <main />;\n`,
+    });
+    const report = await auditDirectory(dir);
+    const byId = Object.fromEntries(report.rules.map((r) => [r.id, r]));
+    expect(byId["prefers-reduced-motion"]!.status).toBe("fail");
+  });
+
   it("Finding #2: handles JSX arrow handlers (=>) and nested object literals inside registerAction() accurately", async () => {
     const dir = makeFixture({
       "llms.txt": "# App\n",

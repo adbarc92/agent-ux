@@ -66,7 +66,7 @@ export const RULE_META = {
     id: "prefers-reduced-motion",
     title: "Reduced-motion / Instant Mode support",
     fixHint:
-      "Import `agent-ux` (Instant Mode) or add `@media (prefers-reduced-motion: reduce)`.",
+      "Import `@adbarc92/agent-ux` (Instant Mode) or add `@media (prefers-reduced-motion: reduce)`.",
   },
   iconLabels: {
     id: "labeled-icon-controls",
@@ -268,8 +268,11 @@ function parseDurationMs(raw: string): number {
 
 export function evaluateRules(ctx: ScanContext): AuditRuleResult[] {
   const allCode = [...ctx.markupFiles, ...ctx.moduleFiles];
+  // Accept both the published scoped name and the legacy unscoped name.
   const hasAgentUXImport = allCode.some((f) =>
-    /from\s+["']agent-ux(?:\/react)?["']|require\(["']agent-ux/.test(f.content),
+    /from\s+["'](?:@adbarc92\/)?agent-ux(?:\/react)?["']|require\(["'](?:@adbarc92\/)?agent-ux(?:\/react)?["']\)/.test(
+      f.content,
+    ),
   );
   const hasReducedMotionCss = ctx.styleFiles.some((f) =>
     /@media\s*\([^)]*prefers-reduced-motion/i.test(f.content),

@@ -12,12 +12,12 @@ Use this skill whenever you build or adapt a web interface so real-time audio-vi
 
 ## 4-Step Workflow
 
-1. **Baseline audit:** Run `npx agent-ux audit .` to get the 0–100 Skydive Readiness Score and exact `file:line` violations.
-2. **Install runtime:** Run `npm install agent-ux` and initialize once at app startup:
+1. **Baseline audit:** Run `npx @adbarc92/agent-ux audit .` to get the 0–100 Skydive Readiness Score and exact `file:line` violations.
+2. **Install runtime:** Run `npm install @adbarc92/agent-ux` and initialize once at app startup:
    - Vanilla / Framework-agnostic: `const ux = createAgentUX();`
    - React: wrap root in `<AgentUXProvider>` and register actions via `useAgentAction(...)`.
 3. **Fix all flagged rules** using the patterns below (every action must work without the cursor, without breaking mouse interaction).
-4. **Re-audit to Grade A:** Run `npx agent-ux audit . --min-score 90` and verify exit code `0`.
+4. **Re-audit to Grade A:** Run `npx @adbarc92/agent-ux audit . --min-score 90` and verify exit code `0`.
 
 ## The 10 Skydive-UX Rules (Bad vs. Good)
 
@@ -26,7 +26,7 @@ Use this skill whenever you build or adapt a web interface so real-time audio-vi
 | 1 | `no-hover-only-actions` | `.row:hover .actions { opacity: 1; }` | `.row:hover .actions, .row:focus-within .actions { opacity: 1; }` |
 | 2 | `no-drag-only-controls` | `<li draggable="true">Task</li>` | Add `onKeyDown` reorder + `data-agent-action="task.move"` |
 | 3 | `transition-latency` | `transition: all 400ms;` with no override | Keep `<= 150ms` or mount `createAgentUX()` Instant Mode |
-| 4 | `prefers-reduced-motion` | No reduced-motion media query | Add `@media (prefers-reduced-motion: reduce)` or import `agent-ux` |
+| 4 | `prefers-reduced-motion` | No reduced-motion media query | Add `@media (prefers-reduced-motion: reduce)` or import `@adbarc92/agent-ux` |
 | 5 | `labeled-icon-controls` | `<button><svg /></button>` | `<button aria-label="Archive task"><svg /></button>` |
 | 6 | `cursor-free-surface` | Click handlers only | `ux.registerAction(...)` (auto-bridges `document.modelContext`) or `data-agent-action="..."` |
 | 7 | `guarded-destructive-actions` | `<button>Delete Account</button>` | `<button data-agent-confirm="Permanently delete?">Delete Account</button>` or `destructive: true` |
@@ -37,7 +37,7 @@ Use this skill whenever you build or adapt a web interface so real-time audio-vi
 ## Runtime Cheat Sheet
 
 ```ts
-import { createAgentUX } from "agent-ux";
+import { createAgentUX } from "@adbarc92/agent-ux";
 
 const ux = createAgentUX(); // Cmd+K Command Bar, Alt+/ Key Hints, Instant Mode, WebMCP bridge
 
