@@ -1,8 +1,10 @@
 # `agent-ux`
 
-**`agent-ux` is a zero-dependency TypeScript runtime (~6.5 KB gzipped), static 10-rule audit CLI, and coding-agent skill that makes web interfaces Skydive-first and cursor-optional while remaining seamlessly usable by humans.**
+**`agent-ux` is a zero-dependency TypeScript runtime (~6.5 KB gzipped), static 10-rule audit CLI, and coding-agent skill that makes web interfaces Skydive-first and cursor-optional while staying fully usable by humans.**
 
 Built for **OpenAI Skydive** (real-time audio-visual computer use at 300+ clicks/min), W3C **WebMCP** (`document.modelContext`), and peer browser/computer-use agents.
+
+The npm package is **`@adbarc92/agent-ux`**. Once installed, the CLI binary is `agent-ux`.
 
 ---
 
@@ -11,22 +13,22 @@ Built for **OpenAI Skydive** (real-time audio-visual computer use at 300+ clicks
 ### 1. Audit any existing web app for Skydive readiness
 
 ```bash
-npx agent-ux audit .
+npx @adbarc92/agent-ux audit .
 ```
 
-Outputs a deterministic **0–100 Skydive Readiness Score (Grade A–F)** across 10 rules with exact `file:line` findings and fix hints. Use `--json` or `--min-score 90` in CI.
+Outputs a deterministic **0 to 100 Skydive Readiness Score (Grade A to F)** across 10 rules with exact `file:line` findings and fix hints. Use `--json` or `--min-score 90` in CI.
 
 #### Live URL audit (optional, v0.2)
 
 ```bash
-npx agent-ux audit https://localhost:3000 --min-score 80
+npx @adbarc92/agent-ux audit https://localhost:3000 --min-score 80
 ```
 
 Passing an `http://` or `https://` URL audits the rendered page in headless Chromium. It scores the same 10 rules from runtime measurements: computed transition timings, hover-vs-focus reveals, overlay occlusion, and Tab-burst layout shift. The audit is read-only and never clicks destructive controls or submits forms. Other URL schemes are rejected. Windows paths such as `C:\proj` are still audited as directories.
 
 | Flag (live only) | Default | Values |
 |---|---|---|
-| `--timeout <ms>` | `15000` | `1000`–`120000` |
+| `--timeout <ms>` | `15000` | `1000` to `120000` |
 | `--wait-until <event>` | `load` | `load`, `domcontentloaded`, `networkidle` |
 | `--viewport <WxH>` | `1280x800` | e.g. `390x844` |
 
@@ -35,7 +37,7 @@ Playwright is an **optional peer dependency** and is never bundled. Install it o
 ```bash
 npm install -D playwright && npx playwright install chromium
 # or, without a local install:
-npx -p agent-ux -p playwright agent-ux audit <url>
+npx -p @adbarc92/agent-ux -p playwright agent-ux audit <url>
 ```
 
 If Playwright or Chromium is missing, the command exits with code `1` and prints an install hint. With `--json`, it prints a `{ "error": "playwright_not_installed", ... }` envelope instead.
@@ -43,11 +45,11 @@ If Playwright or Chromium is missing, the command exits with code `1` and prints
 ### 2. Install the runtime
 
 ```bash
-npm install agent-ux
+npm install @adbarc92/agent-ux
 ```
 
 ```ts
-import { createAgentUX } from "agent-ux";
+import { createAgentUX } from "@adbarc92/agent-ux";
 
 const ux = createAgentUX(); // Cmd+K Command Bar, Alt+/ Key Hints, Instant Mode, WebMCP bridge
 
@@ -82,7 +84,7 @@ ux.registerAction({
 ### 4. Drop the skill into your coding agent
 
 ```bash
-npx agent-ux init
+npx @adbarc92/agent-ux init
 ```
 
 Installs the bundled `SKILL.md` automatically for **Claude Code**, **Antigravity**, **Codex**, **Cursor**, or **`AGENTS.md`** (`--target auto|claude|antigravity|codex|cursor|agents-md|all`).
@@ -105,11 +107,11 @@ When an agent has to drive the single OS mouse cursor, moving the human mouse ca
 
 ## Does `agent-ux` break normal human mouse usage?
 
-No — **`agent-ux` is Skydive-first, human-supplemental**:
+No. **`agent-ux` is Skydive-first, human-supplemental**:
 - Normal pointer clicks, scrolling, and hover styles keep working untouched.
 - Key Hints (`Alt+/`) stay hidden until invoked and dismiss automatically when a human moves the mouse more than `16px`.
 - Instant Mode never triggers from normal human typing inside `<input>`, `<textarea>`, `[contenteditable]`, or key repeats, and auto-relaxes back to normal motion after 5 seconds of human pacing.
-- Confirmation Gates and the Command Bar support both keyboard (`Enter`/`Escape`/arrows) and mouse clicks seamlessly.
+- Confirmation Gates and the Command Bar work with both the keyboard (`Enter`/`Escape`/arrows) and mouse clicks.
 
 ## How does `agent-ux` integrate with WebMCP (`document.modelContext`)?
 
@@ -117,14 +119,14 @@ Every action registered via `ux.registerAction()` or `data-agent-action` is auto
 
 ---
 
-## The 10 Audit Rules (`npx agent-ux audit`)
+## The 10 Audit Rules (`npx @adbarc92/agent-ux audit`)
 
 | Rule ID | Max Pts | What It Checks |
 |---|---|---|
 | `no-hover-only-actions` | 10 | `:hover` CSS visibility toggles without `:focus-within` / `:focus-visible` fallback |
 | `no-drag-only-controls` | 10 | `draggable="true"` / `onDragStart` without keyboard (`onKeyDown`) or `data-agent-action` |
 | `transition-latency` | 10 | Transitions/animations `> 150ms` or `scroll-behavior: smooth` without instant/reduced-motion override |
-| `prefers-reduced-motion` | 10 | `@media (prefers-reduced-motion: reduce)` or `agent-ux` import present |
+| `prefers-reduced-motion` | 10 | `@media (prefers-reduced-motion: reduce)` or `@adbarc92/agent-ux` import present |
 | `labeled-icon-controls` | 10 | Icon-only `<button>`/`<a>` missing `aria-label`, `title`, `data-agent-label`, or text |
 | `cursor-free-surface` | 10 | `document.modelContext` / `navigator.modelContext`, `registerAction`, `useAgentAction`, or `data-agent-action` |
 | `guarded-destructive-actions` | 10 | Destructive buttons/actions (`delete`, `remove`, `destroy`, `drop`, `reset`, `revoke`, `purge`) guarded by `data-agent-confirm` or `destructive: true` |
@@ -134,10 +136,10 @@ Every action registered via `ux.registerAction()` or `data-agent-action` is auto
 
 ---
 
-## React Usage (`agent-ux/react`)
+## React Usage (`@adbarc92/agent-ux/react`)
 
 ```tsx
-import { AgentUXProvider, useAgentAction, useAgentState, useInstantMode } from "agent-ux/react";
+import { AgentUXProvider, useAgentAction, useAgentState, useInstantMode } from "@adbarc92/agent-ux/react";
 
 function Toolbar() {
   const instant = useInstantMode();
@@ -169,4 +171,4 @@ export function App() {
 
 ## License
 
-MIT
+MITNC-1.0 (LicenseRef-MITNC-1.0). See [LICENSE](LICENSE).

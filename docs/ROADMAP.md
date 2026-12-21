@@ -1,6 +1,6 @@
 # `agent-ux` Roadmap
 
-Built from `c2c813f` · updated 2026-12-15 · the machine-readable graph is in [`work-graph.json`](./work-graph.json) · current state is in [`STATUS.md`](./STATUS.md).
+Built from `c2c813f` · updated 2026-12-21 · the machine-readable graph is in [`work-graph.json`](./work-graph.json) · current state is in [`STATUS.md`](./STATUS.md).
 
 v0.1 is feature-complete per the [design spec](./superpowers/specs/2026-12-14-agent-ux-design.md) and not yet published. This roadmap covers what remains for the **v0.1 launch** and the first **v0.2** feature, a live-URL auditor that was deferred from v0.1 (spec §2, Non-Goals).
 
@@ -8,14 +8,16 @@ v0.1 is feature-complete per the [design spec](./superpowers/specs/2026-12-14-ag
 
 | ID | Rule |
 |---|---|
-| **K1** | Public MIT repo: no references to private repositories, private planning weights, personal targets, or absolute local filesystem paths in committed files. |
+| **K1** | Public MITNC-1.0 repo: no references to private repositories, private planning weights, personal targets, or absolute local filesystem paths in committed files. |
 | **K2** | The core runtime has zero runtime dependencies, and every change passes `npm run check` (typecheck + build + tests, including the `< 7168` byte gzip bundle gate). |
 | **K3** | No `npm publish` and no live GitHub Pages activation until `G-v01-launch` is approved. |
+| **K4** | The npm package is `@adbarc92/agent-ux` (unscoped `agent-ux` is taken on npm). The installed binary stays `agent-ux`. All install, import, and `npx` snippets use the scoped name. |
 
 ## Dependency graph
 
 ```text
 P-ci-pages ───────hard──▶ G-v01-launch ──hard──▶ P-v01-publish
+P-npm-scope ──────hard──▶ G-v01-launch
 P-demo-smoke ·····soft··▶ G-v01-launch
 P-docs-reconcile          (independent; land before the gate because of K1)
 
@@ -59,28 +61,37 @@ In a real browser (after `npm run build`), open `docs/index.html` and confirm:
 
 Decision: **A** (default) proceeds to the gate. **B** files fix tasks first. This is a soft input to `G-v01-launch`.
 
+### P-npm-scope
+
+**Scope the npm package and align the license docs** · autonomous · S · undo: cheap · **done 2026-12-21**
+
+- Unscoped `agent-ux` is already taken on npm, so `package.json` / `package-lock.json` now use `@adbarc92/agent-ux`. `bin` stays `{ "agent-ux": "./dist/cli.js" }`, `version` stays `0.1.0`, and `dependencies` stays empty.
+- README, `llms.txt` / `llms-full.txt` (plus `docs/` mirrors), `docs/index.html`, the bundled skill, and CLI help/install hints use `@adbarc92/agent-ux`. The `prefers-reduced-motion` rule accepts both `@adbarc92/agent-ux` and legacy `agent-ux` imports.
+- License references read `MITNC-1.0 (LicenseRef-MITNC-1.0)`, matching `LICENSE` and `package.json` (PR #12).
+- Verify: `npm run check && npm pack --dry-run` (tarball `adbarc92-agent-ux-0.1.0.tgz`).
+
 ### G-v01-launch
 
 **Owner authorizes the public launch** · gate · remote-decision · blast radius: prod-deploy
 
-- **A (default):** publish `agent-ux@0.1.0` to npm and enable GitHub Pages.
+- **A (default):** publish `@adbarc92/agent-ux@0.1.0` to npm and enable GitHub Pages.
 - **B:** hold until the `< 5 KB` trim or v0.2.
 
-Hard dependency: `P-ci-pages`. Soft dependency: `P-demo-smoke`. Before approving, confirm that `P-docs-reconcile` has landed (K1) and that the npm name is still unclaimed.
+Hard dependencies: `P-ci-pages`, `P-npm-scope`. Soft dependency: `P-demo-smoke`. `P-docs-reconcile` has landed (K1) and the name collision is resolved (K4), so only the owner's Tier-2 confirmation of the three `P-v01-publish` steps remains.
 
 ### P-v01-publish
 
 **Ship it** · computer-only · S · undo: **hard** (npm versions can never be reused) · requires gate `prod-deploy`
 
-- `npm publish` for `agent-ux@0.1.0`, then tag and push `v0.1.0`.
-- Enable Pages (set the repo variable and the Pages source to GitHub Actions), then confirm `https://adbarc92.github.io/agent-ux/llms.txt` returns 200.
-- Verify: `npm view agent-ux version` → `0.1.0`.
+- `npm publish --access public` for `@adbarc92/agent-ux@0.1.0` (scoped packages default to restricted access), then tag and push `v0.1.0`.
+- Enable Pages (set the repo variable `PAGES_ENABLED=true` and the Pages source to GitHub Actions), then confirm `https://adbarc92.github.io/agent-ux/llms.txt` returns 200.
+- Verify: `npm view @adbarc92/agent-ux version` → `0.1.0`.
 
 ---
 
 ## v0.2 live-URL auditor
 
-v0.1 audits source files statically. v0.2 adds an **optional** live-browser mode (`npx agent-ux audit <url>`) that measures computed transition durations, hover-only DOM diffs, overlay occlusion, and burst stability on a running page. Playwright stays optional and user-installed, so the core runtime and `dependencies` stay empty (K2).
+v0.1 audits source files statically. v0.2 adds an **optional** live-browser mode (`npx @adbarc92/agent-ux audit <url>`) that measures computed transition durations, hover-only DOM diffs, overlay occlusion, and burst stability on a running page. Playwright stays optional and user-installed, so the core runtime and `dependencies` stay empty (K2).
 
 ### V2-spec
 

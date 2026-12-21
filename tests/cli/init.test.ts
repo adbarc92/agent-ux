@@ -65,6 +65,7 @@ describe("npx agent-ux init", () => {
     expect(first).toContain("# Team Rules");
     expect(first).toContain("<!-- agent-ux:start -->");
     expect(first).toContain("<!-- agent-ux:end -->");
+    expect(first).toContain("npx @adbarc92/agent-ux audit .");
 
     // Re-running should replace cleanly, not duplicate the block
     await initSkill({ target: "agents-md", dir });
@@ -134,6 +135,7 @@ describe("CLI entry (runCli)", () => {
     const helpOut: string[] = [];
     expect(await runCli(["--help"], { log: (s) => helpOut.push(s), error: () => {} })).toBe(0);
     expect(helpOut.join("\n")).toContain("agent-ux audit");
+    expect(helpOut.join("\n")).toContain("npx @adbarc92/agent-ux");
 
     const verOut: string[] = [];
     expect(await runCli(["--version"], { log: (s) => verOut.push(s), error: () => {} })).toBe(0);

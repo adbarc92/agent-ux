@@ -24,7 +24,7 @@ const AGENTS_MD_BLOCK = `${FENCE_START}
 ## Skydive-First UI/UX (\`agent-ux\`)
 
 When building or modifying web UIs in this repo, keep them **Skydive-first, human-supplemental**:
-- Run \`npx agent-ux audit .\` to check the 10 Skydive-UX rules (target score >= 90).
+- Run \`npx @adbarc92/agent-ux audit .\` to check the 10 Skydive-UX rules (target score >= 90).
 - Expose actions without requiring the mouse cursor via \`agent-ux\` (\`registerAction\` / \`data-agent-action\`, auto-bridged to \`document.modelContext\`), \`Cmd+K\` Command Bar, and \`Alt+/\` Key Hints.
 - Keep pointer interactions working seamlessly for humans; guard destructive buttons with \`data-agent-confirm\` or \`destructive: true\`, emit explicit \`data-agent-state\` / \`setState()\` status signals, and support Instant Mode / \`prefers-reduced-motion\`.
 ${FENCE_END}`;

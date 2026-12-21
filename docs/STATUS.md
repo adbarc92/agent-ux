@@ -1,10 +1,10 @@
 # `agent-ux` Status
 
-As of `e87c041` (2026-12-19, PRs #1–#10 merged). Plan: [`ROADMAP.md`](./ROADMAP.md). Graph: [`work-graph.json`](./work-graph.json).
+As of `6170324` + `@adbarc92/agent-ux` scoped npm prep (2026-12-21, PRs #1–#12 merged). Plan: [`ROADMAP.md`](./ROADMAP.md). Graph: [`work-graph.json`](./work-graph.json).
 
 ## State summary
 
-v0.1 and the optional v0.2 live-URL Playwright auditor are **implemented and tested**. Cross-platform CI (Ubuntu/Windows x Node 20/22/24), gated GitHub Pages workflow, spec reconciliation, playground redesign, owner visual smoke (`P-demo-smoke`), and Wave 4 CLI audit/validation fixes (PR #10) are all complete on `main`. The only remaining open nodes are the owner launch gate (`G-v01-launch`) and public npm/Pages publish (`P-v01-publish`), now **blocked on an npm package-name decision** (see Next actions).
+v0.1 and the optional v0.2 live-URL Playwright auditor are **implemented, tested, and packaged under `@adbarc92/agent-ux`**. Cross-platform CI (Ubuntu/Windows x Node 20/22/24), gated GitHub Pages workflow, spec reconciliation, playground redesign, owner visual smoke (`P-demo-smoke`), Wave 4 CLI audit/validation fixes (PR #10), MITNC-1.0 adoption (PR #12), and the scoped npm package rename (`@adbarc92/agent-ux`) are complete. Only owner Tier-2 approval and publish (`G-v01-launch`, `P-v01-publish`: `npm publish --access public`, tag `v0.1.0`, `PAGES_ENABLED=true`) remain.
 
 ## What is built
 
@@ -19,23 +19,27 @@ v0.1 and the optional v0.2 live-URL Playwright auditor are **implemented and tes
 
 ## Verification
 
-- Verified at `e87c041` (2026-12-19): `npm run check` (typecheck + `tsup` build + `vitest run`) passed 10/10 test files (`127 passed | 4 skipped (131)`), including `tests/cli/audit-regressions.test.ts`, the `< 7168 B` gzip bundle gate (`dist/index.js`), and zero runtime `dependencies` check; `npm pack --dry-run` produced a clean `agent-ux-0.1.0.tgz` (11 files, 31.0 kB packed / 100.8 kB unpacked).
+- Verified 2026-12-21 on `feat/scoped-npm-and-launch-prep`: `npm run check` (typecheck + `tsup` build + `vitest run`) passed 10/10 test files (`133 passed | 4 skipped (137)`), including `tests/cli/audit-regressions.test.ts`, the `< 7168 B` gzip bundle gate (`dist/index.js`), and zero runtime `dependencies` check; `npm pack --dry-run` produced a clean `adbarc92-agent-ux-0.1.0.tgz` (11 files, 32.8 kB packed / 105.9 kB unpacked).
 - `P-demo-smoke`: completed 2026-12-17 and marked `done` in `docs/work-graph.json` (PR #8).
 
 ## Next actions
 
 | Who | Node | Notes |
 |---|---|---|
-| Owner | `G-v01-launch` | Ready in Owner queue. **Blocker (found 2026-12-19):** the unscoped npm name `agent-ux` is already claimed (`agent-ux@0.1.0`, published 2026-03-24, 84-byte placeholder). Owner must choose a scoped name (e.g. `@adbarc92/agent-ux`) or an alternate unscoped name before approving. Option A: publish v0.1.0 under the chosen name and enable Pages. Option B: hold. |
-| Owner | `P-v01-publish` | Blocked on `G-v01-launch` **and** the npm name decision; `undo: hard` (`npm publish`, tag `v0.1.0`, live Pages). A rename requires updating `package.json` `name` and the install/import snippets in the docs before publishing. |
+| Owner | `G-v01-launch` | Ready in Owner queue. Scoped package `@adbarc92/agent-ux` prepared to resolve the unscoped `agent-ux` npm collision. Confirm `@adbarc92/agent-ux` and approve Tier-2 publish. |
+| Owner | `P-v01-publish` | Blocked on `G-v01-launch`; `undo: hard` (`npm publish --access public`, tag `v0.1.0`, `gh variable set PAGES_ENABLED --body true`). |
 
 ## Constraints
 
-- **K1**: Public MIT repo. Zero private repo references, private planning weights, personal targets, or absolute local filesystem paths.
+- **K1**: Public MITNC-1.0 repo (`LicenseRef-MITNC-1.0`). Zero private repo references, private planning weights, personal targets, or absolute local filesystem paths.
 - **K2**: Zero runtime dependencies, and `npm run check` must pass, including the bundle gate (`< 7168 B` gzip).
 - **K3**: No `npm publish` and no live Pages until `G-v01-launch` is approved.
 
 ## Session log
+
+### 2026-12-21 — Scoped npm prep (`@adbarc92/agent-ux`), MITNC-1.0 alignment & `alex-voice` README polish
+- Resolved the unscoped `agent-ux` npm collision by scoping to `@adbarc92/agent-ux` across `package.json`, `package-lock.json`, CLI hints/rules, `README.md`, `llms.txt` / `llms-full.txt` (+ `docs/` mirrors), `docs/index.html`, `skills/agent-ux/SKILL.md`, and tests (`133 passed | 4 skipped`, `adbarc92-agent-ux-0.1.0.tgz` clean).
+- Aligned `README.md` license to `MITNC-1.0` (matching PR #12) and cleaned `alex-voice` prose.
 
 ### 2026-12-19 — STATUS sync (`#9`), Wave 4 CLI fixes (`#10`) & launch-readiness docs
 - Merged PR #9 (`27f66a6`): synced `docs/STATUS.md` through PR #8.

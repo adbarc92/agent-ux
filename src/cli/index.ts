@@ -58,7 +58,10 @@ Usage:
                  [--wait-until load|domcontentloaded|networkidle] [--viewport <WxH>]
   agent-ux init [--target auto|claude|antigravity|cursor|codex|agents-md|all] [--dir <path>] [--force]
   agent-ux --version
-  agent-ux --help`;
+  agent-ux --help
+
+Run without installing: npx @adbarc92/agent-ux <command>
+Install: npm install @adbarc92/agent-ux`;
 
 export async function runCli(
   argv: string[],

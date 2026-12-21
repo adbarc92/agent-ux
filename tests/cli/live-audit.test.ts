@@ -152,7 +152,7 @@ describe("live audit: CLI dispatch and flag validation (Playwright-free)", () =>
         "Install it to enable live-URL auditing:",
         "  npm install -D playwright && npx playwright install chromium",
         "Or run without installing locally:",
-        "  npx -p agent-ux -p playwright agent-ux audit <url>",
+        "  npx -p @adbarc92/agent-ux -p playwright agent-ux audit <url>",
         "(Static directory auditing `agent-ux audit [dir]` works without Playwright.)",
       ].join("\n"),
     );
