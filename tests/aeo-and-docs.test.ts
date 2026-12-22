@@ -14,14 +14,14 @@ describe("AEO assets & docs self-audit", () => {
     expect(rootLlms).toContain("Skydive");
     expect(rootLlms).toContain("npm install @adbarc92/agent-ux");
     expect(rootLlms).toContain("npx @adbarc92/agent-ux audit");
-    expect(rootLlms).toContain("MITNC-1.0");
+    expect(rootLlms).toContain("MIT");
 
     const rootFull = readFileSync(resolve(ROOT, "llms-full.txt"), "utf8");
     const docsFull = readFileSync(resolve(ROOT, "docs", "llms-full.txt"), "utf8");
     expect(rootFull).toBe(docsFull);
     expect(rootFull).toContain("document.modelContext");
     expect(rootFull).toContain('from "@adbarc92/agent-ux"');
-    expect(rootFull).toContain("MITNC-1.0");
+    expect(rootFull).toContain("MIT");
   });
 
   it("README.md exists and opens with AEO-ready Skydive-first definition and quickstart", () => {
@@ -32,7 +32,7 @@ describe("AEO assets & docs self-audit", () => {
     expect(readme).toContain('from "@adbarc92/agent-ux"');
     expect(readme).toContain('from "@adbarc92/agent-ux/react"');
     expect(readme).toContain("Skydive");
-    expect(readme).toContain("MITNC-1.0 (LicenseRef-MITNC-1.0)");
+    expect(readme).toContain("MIT. See [LICENSE](LICENSE).");
   });
 
   it("package.json is scoped to @adbarc92/agent-ux with the agent-ux binary and zero runtime dependencies", () => {
@@ -43,7 +43,7 @@ describe("AEO assets & docs self-audit", () => {
       dependencies?: Record<string, string>;
     };
     expect(pkg.name).toBe("@adbarc92/agent-ux");
-    expect(pkg.license).toBe("LicenseRef-MITNC-1.0");
+    expect(pkg.license).toBe("MIT");
     expect(pkg.bin).toEqual({ "agent-ux": "./dist/cli.js" });
     expect(Object.keys(pkg.dependencies ?? {})).toHaveLength(0);
   });

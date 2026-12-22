@@ -3,7 +3,7 @@
 `agent-ux` is an open-source, zero-dependency TypeScript runtime (~6.5 KB gzipped), static 10-rule audit CLI, and coding-agent skill for making web applications **Skydive-first, human-supplemental**.
 
 - npm package: `@adbarc92/agent-ux` (`npm install @adbarc92/agent-ux`); the installed CLI binary is `agent-ux`.
-- License: MITNC-1.0 (`LicenseRef-MITNC-1.0`), see https://github.com/adbarc92/agent-ux/blob/main/LICENSE
+- License: MIT, see https://github.com/adbarc92/agent-ux/blob/main/LICENSE
 
 ## Problem Solved
 Real-time audio-visual computer-use agents like OpenAI Skydive stream desktop video + voice and issue 300+ clicks/min. Traditional human-only UIs break under high-speed agents due to:
