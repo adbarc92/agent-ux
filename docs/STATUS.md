@@ -4,7 +4,7 @@ As of `6170324` + `@adbarc92/agent-ux` scoped npm prep (2026-12-21, PRs #1–#12
 
 ## State summary
 
-v0.1 and the optional v0.2 live-URL Playwright auditor are **implemented, tested, and packaged under `@adbarc92/agent-ux`**. Cross-platform CI (Ubuntu/Windows x Node 20/22/24), gated GitHub Pages workflow, spec reconciliation, playground redesign, owner visual smoke (`P-demo-smoke`), Wave 4 CLI audit/validation fixes (PR #10), MITNC-1.0 adoption (PR #12), and the scoped npm package rename (`@adbarc92/agent-ux`) are complete. Only owner Tier-2 approval and publish (`G-v01-launch`, `P-v01-publish`: `npm publish --access public`, tag `v0.1.0`, `PAGES_ENABLED=true`) remain.
+v0.1 and the optional v0.2 live-URL Playwright auditor are **implemented, tested, and packaged under `@adbarc92/agent-ux`**. Cross-platform CI (Ubuntu/Windows x Node 20/22/24), gated GitHub Pages workflow, spec reconciliation, playground redesign, owner visual smoke (`P-demo-smoke`), Wave 4 CLI audit/validation fixes (PR #10), MIT license restored (PR #14, reversing PR #12 per ADR 0036), and the scoped npm package rename (`@adbarc92/agent-ux`) are complete. Only owner Tier-2 approval and publish (`G-v01-launch`, `P-v01-publish`: `npm publish --access public`, tag `v0.1.0`, `PAGES_ENABLED=true`) remain.
 
 ## What is built
 
@@ -31,15 +31,15 @@ v0.1 and the optional v0.2 live-URL Playwright auditor are **implemented, tested
 
 ## Constraints
 
-- **K1**: Public MITNC-1.0 repo (`LicenseRef-MITNC-1.0`). Zero private repo references, private planning weights, personal targets, or absolute local filesystem paths.
+- **K1**: Public MIT repo. Zero private repo references, private planning weights, personal targets, or absolute local filesystem paths.
 - **K2**: Zero runtime dependencies, and `npm run check` must pass, including the bundle gate (`< 7168 B` gzip).
 - **K3**: No `npm publish` and no live Pages until `G-v01-launch` is approved.
 
 ## Session log
 
-### 2026-12-21 — Scoped npm prep (`@adbarc92/agent-ux`), MITNC-1.0 alignment & `alex-voice` README polish
+### 2026-12-21 — Scoped npm prep (`@adbarc92/agent-ux`) & `alex-voice` README polish (license reverted to MIT in PR #14)
 - Resolved the unscoped `agent-ux` npm collision by scoping to `@adbarc92/agent-ux` across `package.json`, `package-lock.json`, CLI hints/rules, `README.md`, `llms.txt` / `llms-full.txt` (+ `docs/` mirrors), `docs/index.html`, `skills/agent-ux/SKILL.md`, and tests (`133 passed | 4 skipped`, `adbarc92-agent-ux-0.1.0.tgz` clean).
-- Aligned `README.md` license to `MITNC-1.0` (matching PR #12) and cleaned `alex-voice` prose.
+- Cleaned `alex-voice` prose; license docs aligned to `MIT` after PR #14 reverted PR #12.
 
 ### 2026-12-19 — STATUS sync (`#9`), Wave 4 CLI fixes (`#10`) & launch-readiness docs
 - Merged PR #9 (`27f66a6`): synced `docs/STATUS.md` through PR #8.

@@ -14,7 +14,7 @@
 - [Interactive Playground & Spec](https://adbarc92.github.io/agent-ux/): Live Before/After Skydive-First task-board demo + FAQ
 - [README](https://github.com/adbarc92/agent-ux/blob/main/README.md): Quickstart, API reference, and 10 audit rules
 - [Bundled Agent Skill](https://github.com/adbarc92/agent-ux/blob/main/skills/agent-ux/SKILL.md): Drop-in `SKILL.md` for Claude Code, Antigravity, Codex, and Cursor
-- [License](https://github.com/adbarc92/agent-ux/blob/main/LICENSE): MITNC-1.0 (LicenseRef-MITNC-1.0)
+- [License](https://github.com/adbarc92/agent-ux/blob/main/LICENSE): MIT
 
 ## Optional
 - [Full Documentation Dump](https://adbarc92.github.io/agent-ux/llms-full.txt): Complete spec, runtime API, React hooks, CLI options, and 10 rules in one markdown file

@@ -32,7 +32,7 @@ flowchart LR
   G_v01_launch{{"G-v01-launch: Owner authorizes public @adbarc92/agent-ux@0.1.0 npm publish and GitHub Pages activation"}}:::ready
   P_v01_publish["P-v01-publish: Publish @adbarc92/agent-ux@0.1.0 to npm, tag v0.1.0, confirm Pages is live"]:::blocked
   P_ci_pages["P-ci-pages: Add CI (check + pack, Ubuntu/Windows x Node 20/22/24) and GitHub Pages workflows"]:::done
-  P_npm_scope["P-npm-scope: Scope npm package to @adbarc92/agent-ux and align license docs to MITNC-1.0"]:::done
+  P_npm_scope["P-npm-scope: Scope npm package to @adbarc92/agent-ux"]:::done
   P_demo_smoke{{"P-demo-smoke: Owner visual smoke test of the docs/index.html Before/After Playground"}}:::done
   P_ci_pages --> G_v01_launch
   P_npm_scope --> G_v01_launch
@@ -72,12 +72,12 @@ Solid arrow = hard dep (blocks). Dashed = soft dep (preferred order). Hexagon = 
 - **Source:** docs/ROADMAP.md#p-demo-smoke
 - **Open:** Does docs/index.html render cleanly with zero console errors in a current Chromium browser (after `npm run build` refreshes docs/agent-ux.js)?; Do Cmd/Ctrl+K Command Bar, Alt+/ Key Hints, the Instant Mode toggle, ConfirmGate (Enter / Escape / click) and Undo (Mod+Shift+Z) all behave as the README describes?; Does the Legacy vs Skydive-First toggle read clearly enough to record as the launch demo?
 
-### P-npm-scope — Scope npm package to @adbarc92/agent-ux and align license docs to MITNC-1.0
+### P-npm-scope — Scope npm package to @adbarc92/agent-ux
 
 - **Kind / status:** task · done · size S
 - **Source:** docs/ROADMAP.md#p-npm-scope
 - **Writes:** package.json, package-lock.json, README.md, llms.txt, llms-full.txt, docs/llms.txt, docs/llms-full.txt, docs/index.html, skills/agent-ux/SKILL.md, src/cli/index.ts, src/cli/init.ts, src/cli/live-audit.ts, src/cli/rules.ts, tests/aeo-and-docs.test.ts, tests/cli/audit.test.ts, tests/cli/init.test.ts, tests/cli/live-audit.test.ts
-- **Done when:** package.json and package-lock.json name the package `@adbarc92/agent-ux` with `bin` still `agent-ux`, version 0.1.0 and empty `dependencies`; every install/import/npx snippet in README, llms.txt, llms-full.txt (docs/ mirrors byte-identical), docs/index.html, the bundled skill and CLI help/install hints uses the scoped name; the prefers-reduced-motion rule accepts scoped and legacy imports; README license reads MITNC-1.0 (LicenseRef-MITNC-1.0).
+- **Done when:** package.json and package-lock.json name the package `@adbarc92/agent-ux` with `bin` still `agent-ux`, version 0.1.0 and empty `dependencies`; every install/import/npx snippet in README, llms.txt, llms-full.txt (docs/ mirrors byte-identical), docs/index.html, the bundled skill and CLI help/install hints uses the scoped name; the prefers-reduced-motion rule accepts scoped and legacy imports; README license reads MIT.
 - **Verify:** `npm run check && npm pack --dry-run`
 - **Undo:** cheap
 
@@ -126,7 +126,7 @@ Solid arrow = hard dep (blocks). Dashed = soft dep (preferred order). Hexagon = 
 
 Fed back from finished work; the next split must respect these.
 
-- **K1** Public MITNC-1.0 (LicenseRef-MITNC-1.0) repo: committed files contain zero references to private repositories, private planning weights, personal targets, or absolute local filesystem paths outside this repo. _(from owner)_
+- **K1** Public MIT repo: committed files contain zero references to private repositories, private planning weights, personal targets, or absolute local filesystem paths outside this repo. _(from owner)_
 - **K2** Core runtime (dist/index.js) keeps zero runtime dependencies and every change passes `npm run check` (typecheck + tsup build + vitest run), including the gzip bundle-size gate in tests/runtime/bundle-size.test.ts (< 7168 bytes). _(from code)_
 - **K3** No `npm publish` and no live GitHub Pages activation without an approved G-v01-launch gate. _(from spec)_
 - **K4** The npm package name is `@adbarc92/agent-ux` because unscoped `agent-ux` is taken on npm. The installed binary stays `agent-ux` (`bin` -> ./dist/cli.js), every install/import/npx snippet uses the scoped name, and publishing needs `npm publish --access public`. _(from owner)_

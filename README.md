@@ -171,4 +171,4 @@ export function App() {
 
 ## License
 
-MITNC-1.0 (LicenseRef-MITNC-1.0). See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
