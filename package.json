@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "Skydive-first, human-supplemental UI/UX runtime (<7KB gzipped, zero deps), WebMCP bridge, static 10-rule audit CLI, and coding-agent skill for cursor-optional web interfaces.",
   "type": "module",
-  "license": "LicenseRef-MITNC-1.0",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/adbarc92/agent-ux.git"
