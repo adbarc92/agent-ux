@@ -1,10 +1,16 @@
 # `agent-ux`
 
+[![npm version](https://img.shields.io/npm/v/@adbarc92/agent-ux.svg)](https://www.npmjs.com/package/@adbarc92/agent-ux)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![CI](https://github.com/adbarc92/agent-ux/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/adbarc92/agent-ux/actions/workflows/ci.yml)
+
 **`agent-ux` is a zero-dependency TypeScript runtime (~6.5 KB gzipped), static 10-rule audit CLI, and coding-agent skill that makes web interfaces Skydive-first and cursor-optional while staying fully usable by humans.**
 
 Built for **OpenAI Skydive** (real-time audio-visual computer use at 300+ clicks/min), W3C **WebMCP** (`document.modelContext`), and peer browser/computer-use agents.
 
 The npm package is **`@adbarc92/agent-ux`**. Once installed, the CLI binary is `agent-ux`.
+
+![agent-ux Interactive Before/After Monograph Playground](docs/playground-preview.png)
 
 ---
 
