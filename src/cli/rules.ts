@@ -15,12 +15,26 @@ export interface ScanContext {
   moduleFiles: ScannedFile[];
 }
 
-function lineAt(content: string, index: number, offset = 0): number {
-  let line = 1 + offset;
-  for (let i = 0; i < index && i < content.length; i++) {
-    if (content.charCodeAt(i) === 10) line++;
+/** Precomputed newline offsets for O(log L) line-number lookups instead of O(N) per finding. */
+function buildLineIndex(content: string): number[] {
+  const offsets: number[] = [];
+  let pos = content.indexOf("\n");
+  while (pos !== -1) {
+    offsets.push(pos);
+    pos = content.indexOf("\n", pos + 1);
   }
-  return line;
+  return offsets;
+}
+
+function lineAtFast(lineOffsets: number[], index: number, offset = 0): number {
+  let lo = 0;
+  let hi = lineOffsets.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (lineOffsets[mid]! < index) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo + 1 + offset;
 }
 
 function snippetAt(content: string, index: number): string {
@@ -30,6 +44,38 @@ function snippetAt(content: string, index: number): string {
   const clipped = content.slice(start, end).trim().slice(0, 120);
   // Never leave a dangling high surrogate (half of an astral code point) at the cut.
   return /[\uD800-\uDBFF]$/.test(clipped) ? clipped.slice(0, -1) : clipped;
+}
+
+/**
+ * Strip CSS block comments (`/* ... *\/`) while preserving exact byte offsets and newlines
+ * so line numbers and snippets remain 100% aligned with the original source.
+ */
+function stripCssComments(css: string): string {
+  if (!css.includes("/*")) return css;
+  let out = "";
+  let i = 0;
+  const len = css.length;
+  while (i < len) {
+    const ch = css[i]!;
+    if (ch === '"' || ch === "'") {
+      const end = skipString(css, i);
+      out += css.slice(i, end);
+      i = end;
+      continue;
+    }
+    if (ch === "/" && css[i + 1] === "*") {
+      const close = css.indexOf("*/", i + 2);
+      const end = close === -1 ? len : close + 2;
+      for (let k = i; k < end; k++) {
+        out += css[k] === "\n" ? "\n" : " ";
+      }
+      i = end;
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
 }
 
 export interface RuleMeta {
@@ -60,7 +106,7 @@ export const RULE_META = {
     id: "transition-latency",
     title: "Low transition latency / instant override",
     fixHint:
-      "Keep transitions <= 150ms or add `agent-ux` Instant Mode / `@media (prefers-reduced-motion: reduce)`.",
+      "Keep transitions <= 150ms or add `@adbarc92/agent-ux` Instant Mode / `@media (prefers-reduced-motion: reduce)`.",
   },
   reducedMotion: {
     id: "prefers-reduced-motion",
@@ -78,7 +124,7 @@ export const RULE_META = {
     id: "cursor-free-surface",
     title: "Cursor-free programmatic action surface",
     fixHint:
-      "Expose actions via `agent-ux` (`registerAction` / `data-agent-action`) or WebMCP `document.modelContext`.",
+      "Expose actions via `@adbarc92/agent-ux` (`registerAction` / `data-agent-action`) or WebMCP `document.modelContext`.",
   },
   destructive: {
     id: "guarded-destructive-actions",
@@ -163,17 +209,137 @@ function skipString(s: string, i: number): number {
   return i;
 }
 
+/** Replace everything except newlines with spaces, preserving length and line numbers. */
+function blankOut(s: string): string {
+  return s.replace(/[^\n]/g, " ");
+}
+
+function skipWhitespace(s: string, i: number): number {
+  while (i < s.length && /\s/.test(s[i]!)) i++;
+  return i;
+}
+
+/** Index just past the `>` ending an opening tag's header, or -1 if none within 8 KB. */
+function openTagEnd(content: string, from: number): number {
+  const limit = Math.min(content.length, from + 8192);
+  let quote = "";
+  let braceDepth = 0;
+  for (let i = from; i < limit; i++) {
+    const ch = content[i]!;
+    if (quote) {
+      if (ch === quote) quote = "";
+    } else if (ch === '"' || ch === "'" || ch === "`") quote = ch;
+    else if (ch === "{") braceDepth++;
+    else if (ch === "}" && braceDepth > 0) braceDepth--;
+    else if (ch === ">" && braceDepth === 0) return i + 1;
+  }
+  return -1;
+}
+
+/**
+ * Strip HTML (`<!-- ... -->`) and JSX (`{/* ... *\/}`) comments while preserving newlines
+ * and byte offsets so line numbers remain exact. `<style>` bodies are CSS, so only CSS
+ * comments are stripped there and rule braces are kept.
+ */
+function stripMarkupComments(content: string): string {
+  if (!content.includes("<!--") && !content.includes("/*")) return content;
+  const tokenRe = /<!--|\{\/\*|<style(?=[\s/>])/gi;
+  const styleCloseRe = /<\/style\s*>/gi;
+  // Once a closer is missing it is missing for the rest of the file: never search again.
+  let hasBlockClose = true;
+  let hasStyleClose = true;
+  let out = "";
+  let copied = 0;
+  let m: RegExpExecArray | null;
+  while ((m = tokenRe.exec(content)) !== null) {
+    const start = m.index;
+    let end: number;
+    let replacement: string;
+    if (m[0] === "<!--") {
+      const close = content.indexOf("-->", start + 4);
+      end = close === -1 ? content.length : close + 3;
+      replacement = blankOut(content.slice(start, end));
+    } else if (m[0] === "{/*") {
+      if (!hasBlockClose) continue;
+      let close = content.indexOf("*/", start + 3);
+      if (close === -1) {
+        hasBlockClose = false;
+        continue;
+      }
+      end = close + 2;
+      let next = skipWhitespace(content, end);
+      while (content.startsWith("/*", next)) {
+        close = content.indexOf("*/", next + 2);
+        if (close === -1) break;
+        end = close + 2;
+        next = skipWhitespace(content, end);
+      }
+      if (content[next] === "}") {
+        end = next + 1;
+        replacement = blankOut(content.slice(start, end));
+      } else {
+        // Code follows the comment inside the same braces: keep the brace and that code.
+        replacement = "{" + blankOut(content.slice(start + 1, end));
+      }
+    } else {
+      if (!hasStyleClose) continue;
+      const bodyStart = openTagEnd(content, start + m[0].length);
+      if (bodyStart === -1 || content[bodyStart - 2] === "/") continue;
+      styleCloseRe.lastIndex = bodyStart;
+      const close = styleCloseRe.exec(content);
+      if (!close) {
+        hasStyleClose = false;
+        continue;
+      }
+      end = close.index;
+      replacement =
+        content.slice(start, bodyStart) + stripCssComments(content.slice(bodyStart, end));
+    }
+    out += content.slice(copied, start) + replacement;
+    copied = end;
+    tokenRe.lastIndex = end;
+  }
+  return out + content.slice(copied);
+}
+
+/**
+ * Linear-time O(N) quote/brace-aware scanner for target tags.
+ * Pre-indexes closing tags once per file so unclosed tags never trigger O(N^2) rescans.
+ * An element ends at its closing tag or at the next opening tag of the same name, whichever
+ * comes first (HTML implicitly closes `<button>`/`<a>` this way). `inner` ranges of the same
+ * tag name therefore never overlap, so running regexes over every `inner` stays linear.
+ */
 function scanTags(content: string, tagNames: Set<string>): ParsedTag[] {
   const out: ParsedTag[] = [];
+  const spans: Array<{ el: ParsedTag; start: number; end: number }> = [];
+  const lastSpan = new Map<string, (typeof spans)[number]>();
+  // Pre-index all closing tag start positions per tag name in a single O(N) pass.
+  const closePositions = new Map<string, number[]>();
+  const closeCursors = new Map<string, number>();
+  const closeScanRe = /<\/([a-zA-Z][\w-]*)\s*>/g;
+  let cm: RegExpExecArray | null;
+  while ((cm = closeScanRe.exec(content)) !== null) {
+    const tag = cm[1]!.toLowerCase();
+    if (!tagNames.has(tag)) continue;
+    let list = closePositions.get(tag);
+    if (!list) {
+      list = [];
+      closePositions.set(tag, list);
+      closeCursors.set(tag, 0);
+    }
+    list.push(cm.index);
+  }
+
   const openRe = /<([a-zA-Z][\w-]*)(?=[\s/>])/g;
   let m: RegExpExecArray | null;
   while ((m = openRe.exec(content)) !== null) {
     const tag = m[1]!.toLowerCase();
     if (!tagNames.has(tag)) continue;
     let i = m.index + m[0].length;
+    const headerLimit = Math.min(content.length, i + 8192);
     let braceDepth = 0;
     let selfClosing = false;
-    while (i < content.length) {
+    while (i < headerLimit) {
       const ch = content[i]!;
       if (ch === '"' || ch === "'" || ch === "`") {
         i = skipString(content, i);
@@ -195,23 +361,31 @@ function scanTags(content: string, tagNames: Set<string>): ParsedTag[] {
       }
       i++;
     }
-    if (i >= content.length) continue;
+    if (i >= headerLimit || content[i] !== ">") continue;
+    openRe.lastIndex = i + 1;
     const attrs = content.slice(m.index + m[0].length, selfClosing ? i - 1 : i);
     if (selfClosing) {
       out.push({ tag, attrs, inner: "", index: m.index });
       continue;
     }
-    const closeRe = new RegExp(`</${tag}\\s*>`, "gi");
-    closeRe.lastIndex = i + 1;
-    const cm = closeRe.exec(content);
-    if (!cm) continue;
-    out.push({
-      tag,
-      attrs,
-      inner: content.slice(i + 1, cm.index),
-      index: m.index,
-    });
+    const prev = lastSpan.get(tag);
+    if (prev && prev.end > m.index) prev.end = m.index;
+    const closes = closePositions.get(tag);
+    if (!closes || closes.length === 0) continue;
+    let cursor = closeCursors.get(tag) ?? 0;
+    const afterOpen = i + 1;
+    while (cursor < closes.length && closes[cursor]! < afterOpen) {
+      cursor++;
+    }
+    closeCursors.set(tag, cursor);
+    if (cursor >= closes.length) continue;
+    const el: ParsedTag = { tag, attrs, inner: "", index: m.index };
+    const span = { el, start: afterOpen, end: closes[cursor]! };
+    out.push(el);
+    spans.push(span);
+    lastSpan.set(tag, span);
   }
+  for (const { el, start, end } of spans) el.inner = content.slice(start, end);
   return out;
 }
 
@@ -259,46 +433,182 @@ function hasNonEmptyLabelAttr(attrs: string): boolean {
   return false;
 }
 
+function extractLabelAttrText(attrs: string): string {
+  const re = /\b(?:aria-label|title|data-agent-label)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+  const parts: string[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(attrs)) !== null) {
+    const val = (m[1] ?? m[2] ?? "").trim();
+    if (val) parts.push(val);
+  }
+  return parts.join(" ");
+}
+
 function parseDurationMs(raw: string): number {
-  const m = raw.trim().match(/^([\d.]+)\s*(ms|s)$/i);
+  const m = raw.trim().match(/^(-?[\d.]+)\s*(ms|s)$/i);
   if (!m) return 0;
   const val = Number(m[1]);
+  if (val < 0) return 0;
   return m[2]!.toLowerCase() === "s" ? val * 1000 : val;
 }
 
+function splitTopLevelCommas(val: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < val.length; i++) {
+    const ch = val[i]!;
+    if (ch === "(") depth++;
+    else if (ch === ")" && depth > 0) depth--;
+    else if (ch === "," && depth === 0) {
+      parts.push(val.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(val.slice(start));
+  return parts;
+}
+
+/**
+ * Checks whether a CSS transition/animation value contains a duration > 150ms.
+ * For shorthand `transition:` / `animation:`, only the first time token per comma-separated
+ * layer is the duration (the second is delay per CSS spec); negative values are ignored.
+ */
+function hasSlowDuration(prop: string, val: string): boolean {
+  const isDurationOnly = prop.toLowerCase().endsWith("-duration");
+  const layers = splitTopLevelCommas(val);
+  for (const layer of layers) {
+    const matches = layer.match(/(?<![\w.-])-?\d*\.?\d+\s*(?:ms|s)\b/gi);
+    if (!matches || matches.length === 0) continue;
+    const relevant = isDurationOnly ? matches : [matches[0]!];
+    if (relevant.some((t) => parseDurationMs(t) > 150)) return true;
+  }
+  return false;
+}
+
+const OVERLAY_KEYWORD_RE = /\b(?:cookie|chat-widget|floating-toast|intercom)\b/i;
+const DIALOG_A11Y_RE = /\brole\s*=\s*["'](dialog|alertdialog)["']|\baria-modal\b/i;
+
+/** Linear-time overlay tag scanner (eliminates nested `[^>]*` polynomial backtracking). */
+function scanOverlayTags(
+  cleanedContent: string,
+  rawContent: string,
+  lineOffsets: number[],
+  relPath: string,
+  lineOffset: number,
+  out: AuditFinding[],
+): void {
+  const openRe = /<([a-zA-Z][\w-]*)(?=\s)/g;
+  let m: RegExpExecArray | null;
+  while ((m = openRe.exec(cleanedContent)) !== null) {
+    let i = m.index + m[0].length;
+    const headerLimit = Math.min(cleanedContent.length, i + 8192);
+    let braceDepth = 0;
+    while (i < headerLimit) {
+      const ch = cleanedContent[i]!;
+      if (ch === '"' || ch === "'" || ch === "`") {
+        i = skipString(cleanedContent, i);
+        continue;
+      }
+      if (ch === "{") {
+        braceDepth++;
+        i++;
+        continue;
+      }
+      if (ch === "}" && braceDepth > 0) {
+        braceDepth--;
+        i++;
+        continue;
+      }
+      if (braceDepth === 0 && ch === ">") break;
+      i++;
+    }
+    if (i >= headerLimit || cleanedContent[i] !== ">") continue;
+    openRe.lastIndex = i + 1;
+    const attrs = cleanedContent.slice(m.index + m[0].length, i);
+    if (OVERLAY_KEYWORD_RE.test(attrs) && !DIALOG_A11Y_RE.test(attrs)) {
+      out.push({
+        file: relPath,
+        line: lineAtFast(lineOffsets, m.index, lineOffset),
+        snippet: snippetAt(rawContent, m.index),
+      });
+    }
+  }
+}
+
 export function evaluateRules(ctx: ScanContext): AuditRuleResult[] {
-  const allCode = [...ctx.markupFiles, ...ctx.moduleFiles];
+  const styleEntries = ctx.styleFiles.map((f) => ({
+    file: f,
+    clean: stripCssComments(f.content),
+    lines: buildLineIndex(f.content),
+  }));
+  const markupEntries = ctx.markupFiles.map((f) => ({
+    file: f,
+    clean: stripMarkupComments(f.content),
+    lines: buildLineIndex(f.content),
+  }));
+  const moduleEntries = ctx.moduleFiles.map((f) => ({
+    file: f,
+    clean: f.content,
+    lines: buildLineIndex(f.content),
+  }));
+  const allCodeEntries = [...markupEntries, ...moduleEntries];
+
   // Accept both the published scoped name and the legacy unscoped name.
-  const hasAgentUXImport = allCode.some((f) =>
+  const hasAgentUXImport = allCodeEntries.some((e) =>
     /from\s+["'](?:@adbarc92\/)?agent-ux(?:\/react)?["']|require\(["'](?:@adbarc92\/)?agent-ux(?:\/react)?["']\)/.test(
-      f.content,
+      e.clean,
     ),
   );
-  const hasReducedMotionCss = ctx.styleFiles.some((f) =>
-    /@media\s*\([^)]*prefers-reduced-motion/i.test(f.content),
+  const hasReducedMotionCss = styleEntries.some((e) =>
+    /@media\s*\([^)]*prefers-reduced-motion/i.test(e.clean),
   );
-  const hasInstantModeCss = ctx.styleFiles.some((f) =>
-    /data-agent-mode\s*=\s*["']instant["']/i.test(f.content),
+  const hasInstantModeCss = styleEntries.some((e) =>
+    /data-agent-mode\s*=\s*["']instant["']/i.test(e.clean),
   );
   const hasLatencyOverride = hasReducedMotionCss || hasInstantModeCss || hasAgentUXImport;
 
-  // 1. no-hover-only-actions
+  // Hoist dialog check once across markup files (eliminates O(S * M) inner-loop rescan).
+  const hasDialogA11y = markupEntries.some((e) =>
+    /\brole\s*=\s*["'](dialog|alertdialog)["']|\baria-modal\s*=\s*["']true["']/i.test(e.clean),
+  );
+
+  // 1. no-hover-only-actions & 9 (CSS part). no-overlay-traps — fused single CSS-block pass.
   const hoverFindings: AuditFinding[] = [];
+  const overlayFindings: AuditFinding[] = [];
   const cssBlockRe = /([^{}]+)\{([^{}]+)\}/g;
-  for (const f of ctx.styleFiles) {
+  for (const { file: f, clean, lines } of styleEntries) {
     let m: RegExpExecArray | null;
     cssBlockRe.lastIndex = 0;
-    while ((m = cssBlockRe.exec(f.content)) !== null) {
+    while ((m = cssBlockRe.exec(clean)) !== null) {
       const selector = m[1]!.trim();
       const body = m[2]!;
-      if (selector.startsWith("@") || !/:hover\b/.test(selector)) continue;
-      if (/:focus-within\b|:focus-visible\b|:focus\b/.test(selector)) continue;
-      if (/\b(display\s*:\s*(block|flex|inline|grid)|visibility\s*:\s*visible|opacity\s*:\s*1(\.0)?\b)/i.test(body)) {
-        hoverFindings.push({
-          file: f.relPath,
-          line: lineAt(f.content, m.index + leadingWs(m[1]!), f.lineOffset),
-          snippet: `${selector.replace(/\s+/g, " ").slice(0, 70)} { ... }`,
-        });
+      if (!selector.startsWith("@") && /:hover\b/.test(selector)) {
+        if (
+          !/:focus-within\b|:focus-visible\b|:focus\b/.test(selector) &&
+          /\b(display\s*:\s*(block|flex|inline|grid)|visibility\s*:\s*visible|opacity\s*:\s*1(\.0)?\b)/i.test(
+            body,
+          )
+        ) {
+          hoverFindings.push({
+            file: f.relPath,
+            line: lineAtFast(lines, m.index + leadingWs(m[1]!), f.lineOffset),
+            snippet: `${selector.replace(/\s+/g, " ").slice(0, 70)} { ... }`,
+          });
+        }
+      }
+      if (!hasDialogA11y) {
+        const isFixed = /\bposition\s*:\s*fixed\b/i.test(body);
+        if (isFixed) {
+          const zMatch = body.match(/\bz-index\s*:\s*(\d+)/i);
+          if (zMatch && Number(zMatch[1]) >= 1000) {
+            overlayFindings.push({
+              file: f.relPath,
+              line: lineAtFast(lines, m.index + leadingWs(m[1]!), f.lineOffset),
+              snippet: `${selector.replace(/\s+/g, " ").slice(0, 70)} { ... }`,
+            });
+          }
+        }
       }
     }
   }
@@ -306,17 +616,17 @@ export function evaluateRules(ctx: ScanContext): AuditRuleResult[] {
   // 2. no-drag-only-controls
   const dragFindings: AuditFinding[] = [];
   const dragRe = /\b(draggable\s*=\s*["']?true["']?|onDragStart\s*=)/gi;
-  for (const f of ctx.markupFiles) {
+  for (const { file: f, clean, lines } of markupEntries) {
     let m: RegExpExecArray | null;
     dragRe.lastIndex = 0;
-    while ((m = dragRe.exec(f.content)) !== null) {
+    while ((m = dragRe.exec(clean)) !== null) {
       const start = Math.max(0, m.index - 200);
-      const end = Math.min(f.content.length, m.index + 240);
-      const windowStr = f.content.slice(start, end);
+      const end = Math.min(clean.length, m.index + 240);
+      const windowStr = clean.slice(start, end);
       if (!/\b(onKeyDown|onkeydown|data-agent-action)\b/.test(windowStr)) {
         dragFindings.push({
           file: f.relPath,
-          line: lineAt(f.content, m.index, f.lineOffset),
+          line: lineAtFast(lines, m.index, f.lineOffset),
           snippet: snippetAt(f.content, m.index),
         });
       }
@@ -328,25 +638,23 @@ export function evaluateRules(ctx: ScanContext): AuditRuleResult[] {
   if (!hasLatencyOverride) {
     const durRe = /\b(transition(?:-duration)?|animation(?:-duration)?)\s*:\s*([^;{}]+)/gi;
     const smoothRe = /\bscroll-behavior\s*:\s*smooth\b/gi;
-    for (const f of ctx.styleFiles) {
+    for (const { file: f, clean, lines } of styleEntries) {
       let m: RegExpExecArray | null;
       durRe.lastIndex = 0;
-      while ((m = durRe.exec(f.content)) !== null) {
-        const val = m[2]!;
-        const times = val.match(/\d*\.?\d+\s*(?:ms|s)\b/gi) ?? [];
-        if (times.some((t) => parseDurationMs(t) > 150)) {
+      while ((m = durRe.exec(clean)) !== null) {
+        if (hasSlowDuration(m[1]!, m[2]!)) {
           latencyFindings.push({
             file: f.relPath,
-            line: lineAt(f.content, m.index, f.lineOffset),
+            line: lineAtFast(lines, m.index, f.lineOffset),
             snippet: snippetAt(f.content, m.index),
           });
         }
       }
       smoothRe.lastIndex = 0;
-      while ((m = smoothRe.exec(f.content)) !== null) {
+      while ((m = smoothRe.exec(clean)) !== null) {
         latencyFindings.push({
           file: f.relPath,
-          line: lineAt(f.content, m.index, f.lineOffset),
+          line: lineAtFast(lines, m.index, f.lineOffset),
           snippet: snippetAt(f.content, m.index),
         });
       }
@@ -357,36 +665,58 @@ export function evaluateRules(ctx: ScanContext): AuditRuleResult[] {
   const reducedMotionStatus: AuditRuleStatus =
     hasReducedMotionCss || hasAgentUXImport ? "pass" : "fail";
 
-  // 5. labeled-icon-controls (quote/brace-aware tag scan handles JSX arrow handlers)
+  // 5. labeled-icon-controls & 7 (markup part). guarded-destructive-actions — fused single scanTags pass.
   const iconFindings: AuditFinding[] = [];
+  const destructiveFindings: AuditFinding[] = [];
   const btnTags = new Set(["button", "a"]);
-  for (const f of ctx.markupFiles) {
-    for (const el of scanTags(f.content, btnTags)) {
-      const hasSvgOrIcon = /<svg\b|<[A-Z]\w*Icon\b/.test(el.inner);
-      if (!hasSvgOrIcon) continue;
-      if (hasNonEmptyLabelAttr(el.attrs)) continue;
-      const textOnly = el.inner
-        .replace(/<svg[\s\S]*?<\/svg>/gi, "")
-        .replace(/<[^>]+>/g, "")
-        .trim();
-      if (!textOnly) {
-        iconFindings.push({
-          file: f.relPath,
-          line: lineAt(f.content, el.index, f.lineOffset),
-          snippet: snippetAt(f.content, el.index),
-        });
+  const destructiveWordRe = /\b(delete|remove|destroy|drop|reset|revoke|purge)\b/i;
+  const destructiveGuardRe = /\b(?:data-agent-confirm|onConfirm)\b|\b(?:window\.)?confirm\s*\(/i;
+
+  for (const { file: f, clean, lines } of markupEntries) {
+    const tags = scanTags(clean, btnTags);
+    for (const el of tags) {
+      const hasSvgOrIcon = /<svg\b|<[A-Z]\w*Icon\b|<i\b[^>]*\bclass(?:Name)?\s*=\s*["'][^"']*icon/i.test(
+        el.inner,
+      );
+      if (hasSvgOrIcon && !hasNonEmptyLabelAttr(el.attrs)) {
+        const textOnly = el.inner
+          .replace(/<svg[\s\S]*?<\/svg>/gi, "")
+          .replace(/<[^>]+>/g, "")
+          .trim();
+        if (!textOnly) {
+          iconFindings.push({
+            file: f.relPath,
+            line: lineAtFast(lines, el.index, f.lineOffset),
+            snippet: snippetAt(f.content, el.index),
+          });
+        }
+      }
+
+      const textOnly = el.inner.replace(/<[^>]+>/g, " ").trim();
+      const labelText = extractLabelAttrText(el.attrs);
+      if (destructiveWordRe.test(textOnly) || (labelText && destructiveWordRe.test(labelText))) {
+        if (!destructiveGuardRe.test(el.attrs)) {
+          destructiveFindings.push({
+            file: f.relPath,
+            line: lineAtFast(lines, el.index, f.lineOffset),
+            snippet: snippetAt(f.content, el.index),
+          });
+        }
       }
     }
+
+    // 9 (markup part). Linear-time overlay tag scan
+    scanOverlayTags(clean, f.content, lines, f.relPath, f.lineOffset, overlayFindings);
   }
 
   // 6. cursor-free-surface
-  const hasStructuredActions = allCode.some((f) =>
+  const hasStructuredActions = allCodeEntries.some((e) =>
     /(?:\.modelContext\b|\bregisterAction\b|\buseAgentAction\b)|data-agent-action\s*=/.test(
-      f.content,
+      e.clean,
     ),
   );
-  const hasCommandPaletteOnly = allCode.some((f) =>
-    /\b(cmdk|kbar|Cmd\+K|Ctrl\+K|Mod\+K)\b/i.test(f.content),
+  const hasCommandPaletteOnly = allCodeEntries.some((e) =>
+    /\b(cmdk|kbar|Cmd\+K|Ctrl\+K|Mod\+K)\b/i.test(e.clean),
   );
   const cursorFreeStatus: AuditRuleStatus = hasStructuredActions
     ? "pass"
@@ -394,34 +724,15 @@ export function evaluateRules(ctx: ScanContext): AuditRuleResult[] {
       ? "warn"
       : "fail";
 
-  // 7. guarded-destructive-actions
-  const destructiveFindings: AuditFinding[] = [];
-  const destructiveWordRe = /\b(delete|remove|destroy|drop|reset|revoke|purge)\b/i;
-  for (const f of ctx.markupFiles) {
-    for (const el of scanTags(f.content, btnTags)) {
-      const textOnly = el.inner.replace(/<[^>]+>/g, " ").trim();
-      if (!destructiveWordRe.test(textOnly)) continue;
-      if (
-        /\b(data-agent-confirm|confirm|onConfirm)\b/i.test(el.attrs) ||
-        /\bwindow\.confirm\s*\(/.test(el.attrs)
-      ) {
-        continue;
-      }
-      destructiveFindings.push({
-        file: f.relPath,
-        line: lineAt(f.content, el.index, f.lineOffset),
-        snippet: snippetAt(f.content, el.index),
-      });
-    }
-  }
-  for (const f of allCode) {
-    for (const { body, index } of scanActionObjectBodies(f.content)) {
+  // 7 (action-object part). guarded-destructive-actions
+  for (const { file: f, clean, lines } of allCodeEntries) {
+    for (const { body, index } of scanActionObjectBodies(clean)) {
       const titleMatch = body.match(/\btitle\s*:\s*["'`]([^"'`]+)["'`]/);
       if (!titleMatch || !destructiveWordRe.test(titleMatch[1]!)) continue;
       if (!/\bdestructive\s*:\s*true\b/.test(body)) {
         destructiveFindings.push({
           file: f.relPath,
-          line: lineAt(f.content, index, f.lineOffset),
+          line: lineAtFast(lines, index, f.lineOffset),
           snippet: snippetAt(f.content, index),
         });
       }
@@ -429,12 +740,12 @@ export function evaluateRules(ctx: ScanContext): AuditRuleResult[] {
   }
 
   // 8. video-legible-state
-  const hasAgentState = allCode.some((f) =>
-    /data-agent-state\s*=|\b(?:setState|useAgentState)\s*\(/.test(f.content),
+  const hasAgentState = allCodeEntries.some((e) =>
+    /data-agent-state\s*=|\b(?:setState|useAgentState)\s*\(/.test(e.clean),
   );
-  const hasAriaLive = ctx.markupFiles.some((f) => /\baria-live\s*=/i.test(f.content));
-  const hasAriaBusyOrStatus = ctx.markupFiles.some((f) =>
-    /\baria-busy\s*=|\brole\s*=\s*["']status["']/i.test(f.content),
+  const hasAriaLive = markupEntries.some((e) => /\baria-live\s*=/i.test(e.clean));
+  const hasAriaBusyOrStatus = markupEntries.some((e) =>
+    /\baria-busy\s*=|\brole\s*=\s*["']status["']/i.test(e.clean),
   );
   const stateStatus: AuditRuleStatus =
     hasAgentState || (hasAriaLive && hasAriaBusyOrStatus)
@@ -442,49 +753,6 @@ export function evaluateRules(ctx: ScanContext): AuditRuleResult[] {
       : hasAriaLive || hasAriaBusyOrStatus
         ? "warn"
         : "fail";
-
-  // 9. no-overlay-traps
-  const overlayFindings: AuditFinding[] = [];
-  for (const f of ctx.styleFiles) {
-    let m: RegExpExecArray | null;
-    cssBlockRe.lastIndex = 0;
-    while ((m = cssBlockRe.exec(f.content)) !== null) {
-      const selector = m[1]!.trim();
-      const body = m[2]!;
-      const isFixed = /\bposition\s*:\s*fixed\b/i.test(body);
-      const zMatch = body.match(/\bz-index\s*:\s*(\d+)/i);
-      const highZ = zMatch ? Number(zMatch[1]) >= 1000 : false;
-      if (isFixed && highZ) {
-        const hasDialogA11y = ctx.markupFiles.some((mf) =>
-          /\brole\s*=\s*["'](dialog|alertdialog)["']|\baria-modal\s*=\s*["']true["']/i.test(
-            mf.content,
-          ),
-        );
-        if (!hasDialogA11y) {
-          overlayFindings.push({
-            file: f.relPath,
-            line: lineAt(f.content, m.index + leadingWs(m[1]!), f.lineOffset),
-            snippet: `${selector.replace(/\s+/g, " ").slice(0, 70)} { ... }`,
-          });
-        }
-      }
-    }
-  }
-  const fixedOverlayTagRe = /<([a-z]+)\b([^>]*\b(?:cookie|chat-widget|floating-toast|intercom)[^>]*)>/gi;
-  for (const f of ctx.markupFiles) {
-    let m: RegExpExecArray | null;
-    fixedOverlayTagRe.lastIndex = 0;
-    while ((m = fixedOverlayTagRe.exec(f.content)) !== null) {
-      const attrs = m[2]!;
-      if (!/\brole\s*=\s*["'](dialog|alertdialog)["']|\baria-modal\b/i.test(attrs)) {
-        overlayFindings.push({
-          file: f.relPath,
-          line: lineAt(f.content, m.index, f.lineOffset),
-          snippet: snippetAt(f.content, m.index),
-        });
-      }
-    }
-  }
 
   // 10. aeo-llms-txt
   const hasLlmsTxt =

@@ -9,6 +9,7 @@ import { auditDirectory, formatAuditTerminal } from "../../src/cli/audit.js";
 import { classifyAuditTarget, runCli } from "../../src/cli/index.js";
 import {
   BROWSER_NOT_INSTALLED_HINT,
+  MAX_REDIRECT_HOPS,
   PLAYWRIGHT_NOT_INSTALLED_HINT,
   auditUrl,
   type LiveAuditReport,
@@ -259,6 +260,241 @@ describe("live audit: mocked Playwright adapter (options + lifecycle)", () => {
   });
 });
 
+describe("live audit: per-hop redirect SSRF guard", () => {
+  const START = "https://example.com/";
+
+  interface SubRequest {
+    url: string;
+    method?: string;
+    headers?: Record<string, string>;
+  }
+  interface Outcome {
+    aborted?: string;
+    status?: number;
+  }
+
+  /**
+   * Fake browser whose only network access is `route.fetch()`. `redirects` maps a URL to its
+   * 302 Location; every other URL answers 200. `issued` records each request actually sent.
+   */
+  function redirectBrowser(redirects: Record<string, string>, subRequests: SubRequest[] = []) {
+    type Handler = (route: unknown) => Promise<void>;
+    let handler: Handler = async () => {
+      throw new Error("route handler not installed");
+    };
+    let currentUrl = "about:blank";
+    const issued: Array<{ url: string; headers: Record<string, string>; maxRedirects: number }> = [];
+    const subOutcomes: Outcome[] = [];
+    const continued = vi.fn(async () => undefined);
+
+    const send = async (req: SubRequest, main: boolean): Promise<Outcome> => {
+      let outcome: Outcome = {};
+      const headers = req.headers ?? {};
+      await handler({
+        request: () => ({
+          url: () => req.url,
+          method: () => req.method ?? "GET",
+          headers: () => headers,
+          isNavigationRequest: () => main,
+          frame: () => ({ parentFrame: () => null }),
+        }),
+        continue: continued,
+        abort: async (code: string) => {
+          outcome = { aborted: code };
+        },
+        fetch: async (opts: {
+          url?: string;
+          headers?: Record<string, string>;
+          maxRedirects: number;
+        }) => {
+          const target = opts.url ?? req.url;
+          issued.push({
+            url: target,
+            headers: opts.headers ?? headers,
+            maxRedirects: opts.maxRedirects,
+          });
+          const location = redirects[target];
+          return {
+            status: () => (location === undefined ? 200 : 302),
+            headers: () => (location === undefined ? {} : { location }),
+            text: async () => "",
+          };
+        },
+        fulfill: async ({ response }: { response: { status: () => number } }) => {
+          outcome = { status: response.status() };
+        },
+      });
+      return outcome;
+    };
+
+    const goto = vi.fn(async (url: string, _opts?: unknown) => {
+      const outcome = await send({ url }, true);
+      if (outcome.aborted) throw new Error(`page.goto: net::ERR_ABORTED at ${url}`);
+      currentUrl = url;
+      for (const sub of subRequests) subOutcomes.push(await send(sub, false));
+      return { status: () => outcome.status, statusText: () => "OK" };
+    });
+    const close = vi.fn(async () => undefined);
+    const evaluate = vi.fn(async () => {
+      throw new Error("no DOM");
+    });
+    const page = {
+      setDefaultNavigationTimeout: vi.fn(),
+      setDefaultTimeout: vi.fn(),
+      addInitScript: vi.fn(async () => undefined),
+      on: vi.fn(),
+      route: vi.fn(async (_pattern: string, h: Handler) => {
+        handler = h;
+      }),
+      goto,
+      url: () => currentUrl,
+      evaluate,
+      request: {
+        get: vi.fn(async () => ({ status: () => 404, headers: () => ({}), text: async () => "" })),
+      },
+    };
+    const pw = {
+      chromium: {
+        launch: async () => ({ newContext: async () => ({ newPage: async () => page }), close }),
+      },
+    } as unknown as PlaywrightLike;
+    return {
+      run: (url = START) => auditUrl(url, { loadPlaywright: async () => pw }),
+      issuedUrls: () => issued.map((r) => r.url),
+      issued,
+      subOutcomes,
+      continued,
+      goto,
+      evaluate,
+      close,
+    };
+  }
+
+  const BLOCKED_TARGETS = [
+    "http://169.254.169.254/latest/meta-data/",
+    "//169.254.169.254/latest/meta-data/",
+    "http://metadata.google.internal/computeMetadata/v1/",
+    "http://127.0.0.1:8080/admin",
+    "http://2130706433/",
+    "http://localhost:3000/",
+    "http://app.localhost/",
+    "http://intranet/",
+    "http://[::1]/",
+    "http://[::ffff:127.0.0.1]/",
+    "http://[::ffff:10.0.0.5]/",
+    "http://10.0.0.5/",
+    "http://172.16.0.1/",
+    "http://172.31.255.254/",
+    "http://192.168.1.1/",
+    "http://[fe80::1]/",
+    "http://[fd00::1]/",
+    "http://0.0.0.0/",
+    "https://user:secret@example.com/",
+    "file:///etc/passwd",
+    "ftp://example.com/",
+    "javascript:alert(1)",
+    "http://",
+  ];
+
+  it.each(BLOCKED_TARGETS)("never requests blocked navigation redirect target %s", async (location) => {
+    const fake = redirectBrowser({ [START]: location });
+    const result = await fake.run();
+    expect(result).toMatchObject({ mode: "live", score: null, error: "blocked_url", rules: [] });
+    expect(fake.issuedUrls()).toEqual([START]);
+    expect(fake.goto).toHaveBeenCalledTimes(1);
+    expect(fake.evaluate).not.toHaveBeenCalled();
+    expect(fake.close).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(BLOCKED_TARGETS)("never requests blocked sub-request redirect target %s", async (location) => {
+    const asset = "https://example.com/pixel.png";
+    const fake = redirectBrowser({ [asset]: location }, [{ url: asset }]);
+    await fake.run();
+    expect(fake.issuedUrls()).toEqual([START, asset]);
+    expect(fake.subOutcomes).toEqual([{ aborted: "blockedbyclient" }]);
+  });
+
+  it("validates every hop, rejecting a chain that turns internal after public hops", async () => {
+    const fake = redirectBrowser({
+      [START]: "/b",
+      "https://example.com/b": "https://www.example.org/c",
+      "https://www.example.org/c": "http://169.254.169.254/latest/meta-data/",
+    });
+    expect(await fake.run()).toMatchObject({ score: null, error: "blocked_url" });
+    expect(fake.issuedUrls()).toEqual([
+      START,
+      "https://example.com/b",
+      "https://www.example.org/c",
+    ]);
+  });
+
+  it("follows public redirects by re-navigating, never delegating a redirect to the browser", async () => {
+    const fake = redirectBrowser({
+      [START]: "/app",
+      "https://example.com/app": "https://www.example.org/home",
+    });
+    const result = await fake.run();
+    expect(result.score).not.toBeNull();
+    expect(fake.goto.mock.calls.map(([u]) => u)).toEqual([
+      START,
+      "https://example.com/app",
+      "https://www.example.org/home",
+    ]);
+    expect(fake.issued.every((r) => r.maxRedirects === 0)).toBe(true);
+    expect(fake.continued).not.toHaveBeenCalled();
+  });
+
+  it("bounds navigation redirect loops", async () => {
+    const fake = redirectBrowser({ [START]: START });
+    const result = await fake.run();
+    expect(result).toMatchObject({
+      score: null,
+      error: "navigation_failed",
+      message: expect.stringMatching(/too many redirects/),
+    });
+    expect(fake.goto).toHaveBeenCalledTimes(MAX_REDIRECT_HOPS + 1);
+    expect(fake.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("bounds sub-request redirect loops", async () => {
+    const asset = "https://example.com/loop.js";
+    const fake = redirectBrowser({ [asset]: asset }, [{ url: asset }]);
+    await fake.run();
+    expect(fake.subOutcomes).toEqual([{ aborted: "blockedbyclient" }]);
+    expect(fake.issuedUrls().filter((u) => u === asset)).toHaveLength(MAX_REDIRECT_HOPS + 1);
+  });
+
+  it("allows local redirects only on the audited local host", async () => {
+    const local = "http://localhost:3000/";
+    const ok = redirectBrowser({ [local]: "/login" });
+    expect((await ok.run(local)).score).not.toBeNull();
+    expect(ok.issuedUrls()).toEqual([local, "http://localhost:3000/login"]);
+
+    const other = redirectBrowser({ [local]: "http://192.168.1.1/" });
+    expect(await other.run(local)).toMatchObject({ score: null, error: "blocked_url" });
+    expect(other.issuedUrls()).toEqual([local]);
+  });
+
+  it("follows public sub-request redirects without leaking credentials across origins", async () => {
+    const asset = "https://example.com/lib.js";
+    const cdn = "https://cdn.example.org/lib.js";
+    const fake = redirectBrowser({ [asset]: cdn }, [
+      { url: asset, headers: { accept: "*/*", cookie: "sid=1", authorization: "Bearer t" } },
+    ]);
+    await fake.run();
+    expect(fake.subOutcomes).toEqual([{ status: 200 }]);
+    expect(fake.issued.at(-1)).toEqual({ url: cdn, headers: { accept: "*/*" }, maxRedirects: 0 });
+  });
+
+  it("does not replay a redirected non-GET sub-request", async () => {
+    const api = "https://example.com/api";
+    const fake = redirectBrowser({ [api]: "https://example.com/other" }, [{ url: api, method: "POST" }]);
+    await fake.run();
+    expect(fake.issuedUrls()).toEqual([START, api]);
+    expect(fake.subOutcomes).toEqual([{ aborted: "blockedbyclient" }]);
+  });
+});
+
 describe("live audit: static non-regression", () => {
   it("static directory reports never carry a mode field", async () => {
     const dir = makeFixture({ "index.html": "<button>Hi</button>" });
@@ -289,8 +525,9 @@ describe("live audit: static non-regression", () => {
 
 async function chromiumAvailable(): Promise<boolean> {
   try {
-    const { chromium } = await import("playwright");
-    return existsSync(chromium.executablePath());
+    const pkg = "playwright";
+    const mod = (await import(pkg)) as { chromium: { executablePath: () => string } };
+    return existsSync(mod.chromium.executablePath());
   } catch {
     return false;
   }

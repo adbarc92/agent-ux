@@ -67,7 +67,7 @@ Decision: **A** (default) proceeds to the gate. **B** files fix tasks first. Thi
 
 - Unscoped `agent-ux` is already taken on npm, so `package.json` / `package-lock.json` now use `@adbarc92/agent-ux`. `bin` stays `{ "agent-ux": "./dist/cli.js" }`, `version` stays `0.1.0`, and `dependencies` stays empty.
 - README, `llms.txt` / `llms-full.txt` (plus `docs/` mirrors), `docs/index.html`, the bundled skill, and CLI help/install hints use `@adbarc92/agent-ux`. The `prefers-reduced-motion` rule accepts both `@adbarc92/agent-ux` and legacy `agent-ux` imports.
-- License references read `MIT`, matching `LICENSE` and `package.json` (reverted from MITNC-1.0 in PR #14 per ADR 0036).
+- License references read `MIT`, matching `LICENSE` and `package.json` (aligned in PR #14/#15).
 - Verify: `npm run check && npm pack --dry-run` (tarball `adbarc92-agent-ux-0.1.0.tgz`).
 
 ### G-v01-launch

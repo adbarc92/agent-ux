@@ -342,7 +342,10 @@ describe("offline live-audit adapter", () => {
     expect(page.setDefaultNavigationTimeout).toHaveBeenCalledWith(timeout);
     expect(page.setDefaultTimeout).toHaveBeenCalledWith(probe);
     expect(page.goto).toHaveBeenCalledWith(url, { timeout, waitUntil });
-    expect(page.request.get).toHaveBeenCalledWith("https://example.invalid/llms.txt", { timeout: request });
+    expect(page.request.get).toHaveBeenCalledWith("https://example.invalid/llms.txt", {
+      timeout: request,
+      maxRedirects: 0,
+    });
     expect(close).toHaveBeenCalledTimes(1);
     const rules = passingRules().map((r) => r.id === "labeled-icon-controls" ? {
       ...r, status: "warn", score: 5, findingsCount: 1,

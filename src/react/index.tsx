@@ -51,13 +51,12 @@ function createProviderBridge(getOptions: () => AgentUXOptions | undefined): Pro
   const api: AgentUXInstance = {
     registerAction: (action) => {
       registeredActions.set(action.id, action);
-      const disposeLive = live ? live.registerAction(action) : undefined;
+      if (live) live.registerAction(action);
       return () => {
         if (registeredActions.get(action.id) === action) {
           registeredActions.delete(action.id);
+          live?.unregisterAction(action.id);
         }
-        disposeLive?.();
-        if (live) live.unregisterAction(action.id);
       };
     },
     unregisterAction: (id) => {

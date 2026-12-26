@@ -1,0 +1,39 @@
+{
+  "version": 2,
+  "kitVersion": "2.0.0",
+  "modules": [
+    {
+      "name": "live-auditor",
+      "globs": ["src/cli/live-audit.ts", "src/cli/index.ts"]
+    },
+    {
+      "name": "static-auditor",
+      "globs": ["src/cli/rules.ts", "src/cli/audit.ts", "src/cli/init.ts"]
+    },
+    {
+      "name": "runtime-core",
+      "globs": [
+        "src/index.ts",
+        "src/types.ts",
+        "src/controller.ts",
+        "src/actions.ts",
+        "src/declarative.ts",
+        "src/command-bar.ts",
+        "src/confirm-gate.ts",
+        "src/key-hints.ts",
+        "src/instant-mode.ts",
+        "src/state-badge.ts",
+        "src/dom.ts",
+        "src/shortcut.ts",
+        "src/react/index.tsx"
+      ]
+    }
+  ],
+  "unmappedOnPurpose": ["docs/**", "skills/**", "tests/**"],
+  "checks": {
+    "docs": "shadow",
+    "formchange": "shadow",
+    "lint": "shadow",
+    "duty": "shadow"
+  }
+}

@@ -80,6 +80,7 @@ export async function runCli(
 
   if (cmd === "audit") {
     let target = ".";
+    let targetSet = false;
     let asJson = false;
     let minScore: number | null = null;
     let timeout: number | null = null;
@@ -123,7 +124,12 @@ export async function runCli(
         }
         viewport = { width, height };
       } else if (!arg.startsWith("-")) {
+        if (targetSet) {
+          io.error(`Unexpected extra positional argument: ${arg}`);
+          return 1;
+        }
         target = arg;
+        targetSet = true;
       } else {
         io.error(`Unknown option: ${arg}`);
         return 1;
@@ -184,7 +190,12 @@ export async function runCli(
         }
         target = val;
       } else if (arg === "--dir") {
-        dir = rest[++i] ?? ".";
+        const val = rest[++i];
+        if (!val || val.startsWith("-")) {
+          io.error("Missing directory path for --dir");
+          return 1;
+        }
+        dir = val;
       } else if (arg === "--force") {
         force = true;
       } else {
