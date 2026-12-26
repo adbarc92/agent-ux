@@ -2,7 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { extname, join, relative, resolve } from "node:path";
 import type { AuditReport } from "../types.js";
 import type { LiveAuditReport } from "./live-audit.js";
-import { evaluateRules, type ScannedFile } from "./rules.js";
+import { evaluateRules, stripMarkupComments, type ScannedFile } from "./rules.js";
 
 const IGNORED_DIRS = new Set([
   "node_modules",
@@ -30,14 +30,20 @@ function toPosix(p: string): string {
   return p.split("\\").join("/");
 }
 
+/**
+ * Extract live `<style>` bodies. Blocks are located in the comment-stripped source, which has
+ * the same offsets as the original, so bodies (and their snippets) come from the original.
+ */
 function extractInlineStyles(relPath: string, content: string): ScannedFile[] {
   const out: ScannedFile[] = [];
-  const re = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
+  const clean = stripMarkupComments(content);
+  const re = /(<style\b[^>]*>)([\s\S]*?)<\/style>/gi;
   let m: RegExpExecArray | null;
-  while ((m = re.exec(content)) !== null) {
-    const before = content.slice(0, m.index);
-    const offset = before.split("\n").length - 1;
-    out.push({ relPath, content: m[1]!, lineOffset: offset });
+  while ((m = re.exec(clean)) !== null) {
+    const bodyStart = m.index + m[1]!.length;
+    const offset = content.slice(0, bodyStart).split("\n").length - 1;
+    const body = content.slice(bodyStart, bodyStart + m[2]!.length);
+    out.push({ relPath, content: body, lineOffset: offset });
   }
   return out;
 }

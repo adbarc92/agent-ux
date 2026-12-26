@@ -1,4 +1,4 @@
-import { ensureShadowStyle, mk, on } from "./dom.js";
+import { mk, on, overlay } from "./dom.js";
 import { matchesShortcut } from "./shortcut.js";
 import type { AgentAction, DispatchOptions } from "./types.js";
 
@@ -15,158 +15,146 @@ export interface CommandBarOptions {
 export interface CommandBarController {
   open: () => void;
   close: () => void;
-  toggle: () => void;
   isOpen: () => boolean;
   destroy: () => void;
 }
 
 export function createCommandBar(opts: CommandBarOptions): CommandBarController {
-  ensureShadowStyle(opts.shadowRoot);
-  let opened = false;
   let idx = 0;
-  let query = "";
   let filtered: AgentAction[] = [];
-  let formAction: AgentAction | null = null;
-  let wrap: HTMLDivElement | null = null;
-  let body: HTMLDivElement | null = null;
+  let inForm = false;
+  let input: HTMLInputElement;
+  let body: HTMLDivElement;
+  /** Set exactly while the bar is open. */
+  let dismissBar: (() => void) | null = null;
 
   const close = () => {
-    if (!opened) return;
-    opened = false;
-    formAction = null;
-    wrap?.remove();
-    wrap = body = null;
+    const fn = dismissBar;
+    dismissBar = null;
+    fn?.();
   };
 
   const run = (a: AgentAction) => {
-    const props = a.inputSchema?.properties;
-    if (props && Object.keys(props).length && formAction !== a) {
-      formAction = a;
-      render();
+    const props = Object.entries(a.inputSchema?.properties ?? {});
+    if (!props.length) {
+      close();
+      void opts.dispatchAction(a.id, {});
       return;
     }
-    close();
-    void opts.dispatchAction(a.id, {});
+    inForm = true;
+    const form = mk("form", "fm", "", { "data-cmd-form": "" });
+    form.append(mk("div", "ttl", a.title));
+    const reads: Array<(args: Record<string, unknown>) => void> = [];
+    for (const [k, s] of props) {
+      const bool = s.type === "boolean";
+      const int = s.type === "integer";
+      const num = int || s.type === "number";
+      const f: HTMLInputElement | HTMLSelectElement = s.enum?.length
+        ? mk("select", "fd", "", { name: k })
+        : mk("input", "fd", "", {
+            name: k,
+            type: bool ? "checkbox" : num ? "number" : "text",
+            // Number inputs default to step=1, which makes browsers refuse to submit 1.5.
+            step: int ? "1" : "any",
+          });
+      s.enum?.forEach((v) => f.append(mk("option", "", String(v), { value: String(v) })));
+      if (bool) (f as HTMLInputElement).checked = !!s.default;
+      else {
+        const i = s.enum?.indexOf(s.default as string) ?? -1;
+        if (i >= 0) (f as HTMLSelectElement).selectedIndex = i;
+        else if (s.default !== undefined) f.value = String(s.default);
+        f.required = !!a.inputSchema?.required?.includes(k);
+      }
+      reads.push((args) => {
+        // Enum members resolve by position, so 1 and "1" stay distinct; a blank number is
+        // omitted, not sent as 0.
+        const v = s.enum?.[(f as HTMLSelectElement).selectedIndex] ?? f.value;
+        if (bool) args[k] = (f as HTMLInputElement).checked;
+        else if (!num) args[k] = v;
+        else if (v !== "") args[k] = Number(v);
+      });
+      const lb = mk("label", "lb", s.description ? `${k} — ${s.description}` : k);
+      lb.append(f);
+      form.append(lb);
+    }
+    form.append(mk("button", "btn go", `Run ${a.title}`, { type: "submit" }));
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const args: Record<string, unknown> = {};
+      reads.forEach((read) => read(args));
+      close();
+      void opts.dispatchAction(a.id, args);
+    };
+    body.replaceChildren(form);
+    form.querySelector<HTMLElement>("input,select")?.focus();
   };
 
   const render = () => {
-    if (!body) return;
-    body.textContent = "";
-    const props = formAction?.inputSchema?.properties;
-    if (formAction && props) {
-      const a = formAction;
-      const form = mk("form", "fm", undefined, { "data-cmd-form": "" });
-      form.appendChild(mk("div", "ttl", a.title));
-      const fields: Array<[string, string | undefined, HTMLInputElement | HTMLSelectElement]> = [];
-      for (const [k, s] of Object.entries(props)) {
-        const lb = mk("label", "lb", s.description ? `${k} — ${s.description}` : k);
-        let f: HTMLInputElement | HTMLSelectElement;
-        if (s.enum?.length) {
-          f = mk("select", "fd", undefined, { name: k });
-          s.enum.forEach((v) => f.appendChild(mk("option", "", String(v), { value: String(v) })));
-        } else {
-          f = mk("input", "fd", undefined, {
-            name: k,
-            type: s.type === "boolean" ? "checkbox" : s.type === "number" || s.type === "integer" ? "number" : "text",
-          });
-        }
-        if (s.type === "boolean") (f as HTMLInputElement).checked = !!s.default;
-        else if (s.default !== undefined) f.value = String(s.default);
-        fields.push([k, s.type, f]);
-        lb.appendChild(f);
-        form.appendChild(lb);
-      }
-      form.appendChild(mk("button", "btn go", `Run ${a.title}`, { type: "submit" }));
-      form.onsubmit = (e) => {
-        e.preventDefault();
-        const args: Record<string, unknown> = {};
-        for (const [k, t, el] of fields) {
-          args[k] = t === "boolean" ? (el as HTMLInputElement).checked : t === "number" || t === "integer" ? Number(el.value) : el.value;
-        }
-        close();
-        void opts.dispatchAction(a.id, args);
-      };
-      body.appendChild(form);
-      fields[0]?.[2].focus();
-      return;
-    }
+    const q = input.value.trim().toLowerCase();
+    filtered = opts
+      .listActions()
+      .filter((a) => `${a.title} ${a.id} ${a.category ?? ""} ${a.description}`.toLowerCase().includes(q));
+    idx = Math.max(0, Math.min(idx, filtered.length - 1));
+    body.replaceChildren(
+      ...filtered.map((a, i) => {
+        const b = mk("button", i === idx ? "it s" : "it", "", { type: "button", "data-cmd-item": a.id });
+        b.append(mk("span", "", a.title), mk("span", "sub", a.shortcut ?? a.id));
+        b.onclick = () => run(a);
+        return b;
+      }),
+    );
+    if (!filtered.length) body.append(mk("div", "emp", "No matching actions"));
+  };
 
-    const q = query.trim().toLowerCase();
-    const all = opts.listActions();
-    filtered = q ? all.filter((a) => `${a.title} ${a.id} ${a.category ?? ""} ${a.description}`.toLowerCase().includes(q)) : all;
-    if (idx >= filtered.length) idx = Math.max(0, filtered.length - 1);
-    if (!filtered.length) return void body.appendChild(mk("div", "emp", "No matching actions"));
-    filtered.forEach((a, i) => {
-      const b = mk("button", i === idx ? "it s" : "it", undefined, { type: "button", "data-cmd-item": a.id });
-      b.append(mk("span", "", a.title), mk("span", "sub", a.shortcut ?? a.id));
-      b.onclick = () => run(a);
-      body!.appendChild(b);
-    });
+  const reset = () => {
+    inForm = false;
+    idx = 0;
+    render();
   };
 
   const open = () => {
-    if (opened || opts.isBlocked?.()) return;
+    if (dismissBar || opts.isBlocked?.()) return;
     opts.onOpen?.();
-    opened = true;
-    query = "";
-    idx = 0;
-    formAction = null;
-    wrap = mk("div", "ov t");
-    const panel = mk("div", "box bar", undefined, { role: "dialog", "aria-modal": "true", "aria-label": "Command Bar" });
-    const input = mk("input", "in", undefined, { type: "text", "data-cmd-input": "", placeholder: "Type a command..." });
-    input.oninput = () => {
-      query = input.value;
-      formAction = null;
-      idx = 0;
-      render();
-    };
+    const panel = mk("div", "box bar", "", { role: "dialog", "aria-modal": "true", "aria-label": "Command Bar" });
+    input = mk("input", "in", "", { type: "text", "data-cmd-input": "", placeholder: "Type a command..." });
+    input.oninput = reset;
     input.onkeydown = (e) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        close();
-      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        if (filtered.length) {
-          idx = (idx + (e.key === "ArrowDown" ? 1 : -1) + filtered.length) % filtered.length;
-          render();
-        }
-      } else if (e.key === "Enter") {
-        e.preventDefault();
-        if (filtered[idx]) run(filtered[idx]!);
-      }
+      const esc = e.key === "Escape";
+      const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+      // List keys must not wipe or bypass an open argument form, nor steal the Enter that
+      // commits an IME composition.
+      if (!esc && (inForm || e.isComposing || (!step && e.key !== "Enter"))) return;
+      e.preventDefault();
+      const n = filtered.length;
+      if (esc) close();
+      else if (n && step) {
+        idx = (idx + step + n) % n;
+        render();
+      } else if (n) run(filtered[idx]!);
     };
-    body = mk("div", "ls", undefined, { "data-cmd-body": "" });
+    body = mk("div", "ls", "", { "data-cmd-body": "" });
     panel.append(input, body);
-    wrap.appendChild(panel);
-    wrap.onclick = (e) => e.target === wrap && close();
-    opts.shadowRoot.appendChild(wrap);
-    render();
+    dismissBar = overlay(opts.shadowRoot, "ov t", panel, close);
+    reset();
     input.focus();
   };
 
-  const toggle = () => (opened ? close() : open());
-  const offKey = on(
-    document,
-    "keydown",
-    (e: KeyboardEvent) => {
-      if (opts.isBlocked?.()) return;
-      if (matchesShortcut(e, opts.shortcut)) {
-        e.preventDefault();
-        toggle();
-      } else if (opened && e.key === "Escape") {
-        e.preventDefault();
-        close();
-      }
-    },
-    true,
-  );
-  const unsub = opts.onActionsChange(() => opened && !formAction && render());
+  const offKey = on(document, "keydown", (e: KeyboardEvent) => {
+    if (opts.isBlocked?.()) return;
+    if (matchesShortcut(e, opts.shortcut) || (dismissBar && e.key === "Escape")) {
+      e.preventDefault();
+      if (!dismissBar) return open();
+      // One Escape closes one layer: keep it from the page's own dialogs.
+      e.stopPropagation();
+      close();
+    }
+  });
+  const unsub = opts.onActionsChange(() => dismissBar && !inForm && render());
 
   return {
     open,
     close,
-    toggle,
-    isOpen: () => opened,
+    isOpen: () => !!dismissBar,
     destroy: () => {
       close();
       unsub();

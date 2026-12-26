@@ -1,4 +1,4 @@
-import { isEditableNode, mk, on } from "./dom.js";
+import { hasMod, inField, mk, on, subscribeTo } from "./dom.js";
 import type { BurstThreshold, InstantModeSetting } from "./types.js";
 
 export interface InstantModeController {
@@ -24,12 +24,13 @@ export function createInstantMode(opts: {
   const styleEl = mk(
     "style",
     "",
-    ':root[data-agent-mode="instant"],:root[data-agent-mode="instant"] *{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}',
+    ":root[data-agent-mode=instant],:root[data-agent-mode=instant] *{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}",
     { "data-agent-ux-instant": "" },
   );
-  document.head.appendChild(styleEl);
+  document.head.append(styleEl);
 
-  const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  // Partial: older engines have matchMedia() without addEventListener on its result.
+  const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)") as Partial<MediaQueryList> | undefined;
   let reduced = !!mq?.matches;
 
   const apply = () => {
@@ -42,59 +43,50 @@ export function createInstantMode(opts: {
     }
   };
 
+  const relax = () => {
+    burst = false;
+    times.length = 0;
+    clearTimeout(timer);
+    apply();
+  };
+
   const bump = () => {
     if (setting !== "auto") return;
     const now = Date.now();
     times.push(now);
-    while (times.length && times[0]! < now - opts.burstThreshold.windowMs) times.shift();
+    while (times[0]! < now - opts.burstThreshold.windowMs) times.shift();
     if (times.length >= opts.burstThreshold.count) {
       burst = true;
       apply();
       clearTimeout(timer);
-      timer = setTimeout(() => {
-        burst = false;
-        times.length = 0;
-        apply();
-      }, opts.burstThreshold.relaxMs);
+      timer = setTimeout(relax, opts.burstThreshold.relaxMs);
     }
   };
 
-  const onMq = (e: MediaQueryListEvent) => {
-    reduced = e.matches;
-    apply();
-  };
-  mq?.addEventListener?.("change", onMq);
-
-  const offClick = on(document, "click", bump, true);
-  const offKey = on(
-    document,
-    "keydown",
-    (e: KeyboardEvent) => {
-      if (e.repeat) return;
-      const path = e.composedPath?.() ?? [e.target];
-      if (e.ctrlKey || e.metaKey || e.altKey || (NAV.test(e.key) && !path.some(isEditableNode))) {
-        bump();
-      }
-    },
-    true,
-  );
+  const offMq =
+    mq?.addEventListener &&
+    on(mq as MediaQueryList, "change", (e: MediaQueryListEvent) => {
+      reduced = e.matches;
+      apply();
+    });
+  const offClick = on(document, "click", bump);
+  const offKey = on(document, "keydown", (e: KeyboardEvent) => {
+    if (!e.repeat && (hasMod(e) || (NAV.test(e.key) && !inField(e)))) bump();
+  });
   apply();
 
   return {
     isInstantMode: () => active,
     setMode: (mode) => {
       setting = mode;
-      if (mode !== "auto") {
-        burst = false;
-        clearTimeout(timer);
-      }
-      apply();
+      if (mode === "auto") apply();
+      else relax();
     },
-    onChange: (cb) => (listeners.add(cb), () => listeners.delete(cb)),
+    onChange: subscribeTo(listeners),
     destroy: () => {
       offClick();
       offKey();
-      mq?.removeEventListener?.("change", onMq);
+      offMq?.();
       clearTimeout(timer);
       styleEl.remove();
       delete document.documentElement.dataset.agentMode;

@@ -241,7 +241,7 @@ function openTagEnd(content: string, from: number): number {
  * and byte offsets so line numbers remain exact. `<style>` bodies are CSS, so only CSS
  * comments are stripped there and rule braces are kept.
  */
-function stripMarkupComments(content: string): string {
+export function stripMarkupComments(content: string): string {
   if (!content.includes("<!--") && !content.includes("/*")) return content;
   const tokenRe = /<!--|\{\/\*|<style(?=[\s/>])/gi;
   const styleCloseRe = /<\/style\s*>/gi;
@@ -489,6 +489,29 @@ function hasSlowDuration(prop: string, val: string): boolean {
 const OVERLAY_KEYWORD_RE = /\b(?:cookie|chat-widget|floating-toast|intercom)\b/i;
 const DIALOG_A11Y_RE = /\brole\s*=\s*["'](dialog|alertdialog)["']|\baria-modal\b/i;
 
+/**
+ * True when the word at `index` is an attribute of an opening tag rather than text or code.
+ * Walks back over sibling attributes, so tags nested in JSX expressions resolve to their own tag.
+ */
+function isTagAttribute(s: string, index: number): boolean {
+  if (!/\s/.test(s[index - 1] ?? "")) return false;
+  const limit = Math.max(0, index - 8192);
+  let braceDepth = 0;
+  for (let i = index - 1; i >= limit; i--) {
+    const ch = s[i]!;
+    if (ch === '"' || ch === "'" || ch === "`") i = s.lastIndexOf(ch, i - 1);
+    else if (ch === "}") braceDepth++;
+    else if (ch === "{") {
+      if (braceDepth === 0) return false;
+      braceDepth--;
+    } else if (braceDepth === 0) {
+      if (ch === ">") return false;
+      if (ch === "<") return /[a-zA-Z]/.test(s[i + 1]!);
+    }
+  }
+  return false;
+}
+
 /** Linear-time overlay tag scanner (eliminates nested `[^>]*` polynomial backtracking). */
 function scanOverlayTags(
   cleanedContent: string,
@@ -560,8 +583,10 @@ export function evaluateRules(ctx: ScanContext): AuditRuleResult[] {
       e.clean,
     ),
   );
+  // The feature may follow media types/combinators (`screen and (...)`). Stopping at `{`, `;`
+  // and `@` keeps the match inside one prelude and the scan linear.
   const hasReducedMotionCss = styleEntries.some((e) =>
-    /@media\s*\([^)]*prefers-reduced-motion/i.test(e.clean),
+    /@media\b[^{;@]*\(\s*prefers-reduced-motion/i.test(e.clean),
   );
   const hasInstantModeCss = styleEntries.some((e) =>
     /data-agent-mode\s*=\s*["']instant["']/i.test(e.clean),
@@ -615,11 +640,15 @@ export function evaluateRules(ctx: ScanContext): AuditRuleResult[] {
 
   // 2. no-drag-only-controls
   const dragFindings: AuditFinding[] = [];
-  const dragRe = /\b(draggable\s*=\s*["']?true["']?|onDragStart\s*=)/gi;
+  // Group 1 is a bare `draggable`: `true` in JSX, but an invalid value (not draggable) in HTML.
+  const dragRe =
+    /\b(?:draggable\s*=\s*(?:["']?true["']?|\{\s*true\s*\})|onDragStart\s*=|(draggable)(?=[\s/>])(?!\s*=))/gi;
   for (const { file: f, clean, lines } of markupEntries) {
+    const isJsx = /\.[jt]sx$/i.test(f.relPath);
     let m: RegExpExecArray | null;
     dragRe.lastIndex = 0;
     while ((m = dragRe.exec(clean)) !== null) {
+      if (m[1] && !(isJsx && isTagAttribute(clean, m.index))) continue;
       const start = Math.max(0, m.index - 200);
       const end = Math.min(clean.length, m.index + 240);
       const windowStr = clean.slice(start, end);

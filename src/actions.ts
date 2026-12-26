@@ -1,3 +1,4 @@
+import { subscribeTo } from "./dom.js";
 import type {
   AgentAction,
   ConfirmRequest,
@@ -26,10 +27,14 @@ export interface ActionRegistry {
   destroy: () => void;
 }
 
+type MaybeHost = { modelContext?: ModelContextHost };
+
+/** Only reached with a DOM: createAgentUX() returns its no-op instance otherwise. */
 const getHost = (): ModelContextHost | undefined =>
-  (typeof document !== "undefined" && (document as unknown as { modelContext?: ModelContextHost }).modelContext) ||
-  (typeof navigator !== "undefined" && (navigator as unknown as { modelContext?: ModelContextHost }).modelContext) ||
-  undefined;
+  (document as unknown as MaybeHost).modelContext || (navigator as unknown as MaybeHost).modelContext;
+
+/** Internal "did not run" marker; WebMCP callers receive it serialized, dispatchAction() hides it. */
+const CANCELLED = { ok: false, cancelled: true };
 
 export function createActionRegistry(opts: ActionRegistryOptions): ActionRegistry {
   const map = new Map<string, AgentAction>();
@@ -38,48 +43,53 @@ export function createActionRegistry(opts: ActionRegistryOptions): ActionRegistr
   const undos: Array<() => void | Promise<void>> = [];
 
   const list = () => [...map.values()];
-  const emit = () => {
-    const snap = list();
-    subs.forEach((cb) => cb(snap));
+  // Re-read per subscriber: one may register an action and re-enter emit() mid-loop.
+  const emit = () => subs.forEach((cb) => cb(list()));
+
+  /** WebMCP hosts may throw or reject; neither may break (or leak out of) the registry. */
+  const quiet = async (fn: () => void | Promise<void>) => {
+    try {
+      await fn();
+    } catch {}
   };
 
   const unMcp = (id: string) => {
-    if (!mcp.delete(id)) return;
-    try {
-      void getHost()?.unregisterTool?.(id);
-    } catch {}
+    if (mcp.delete(id)) void quiet(() => getHost()?.unregisterTool?.(id));
   };
 
   const dispatchCore = async (
     id: string,
     input: Record<string, unknown> = {},
     options: DispatchOptions = {},
-  ): Promise<{ cancelled: boolean; value: unknown }> => {
+  ): Promise<unknown> => {
     const a = map.get(id);
     if (!a) throw new Error(`Action "${id}" not found`);
     const signal = options.signal ?? new AbortController().signal;
-    if (signal.aborted) return { cancelled: true, value: undefined };
     if (
-      a.destructive &&
-      !options.skipConfirm &&
-      (!(await opts.confirm({ title: a.title, message: a.confirmMessage || `Confirm "${a.title}"?`, signal })) ||
-        signal.aborted)
+      signal.aborted ||
+      (a.destructive &&
+        !options.skipConfirm &&
+        (!(await opts.confirm({ title: a.title, message: a.confirmMessage || `Confirm "${a.title}"?`, signal })) ||
+          signal.aborted))
     ) {
-      return { cancelled: true, value: undefined };
+      return CANCELLED;
     }
     const value = await a.execute(input, { signal });
     if (a.undo) {
       undos.push(a.undo);
       if (undos.length > 20) undos.shift();
     }
-    return { cancelled: false, value };
+    return value;
   };
 
   const dispatchAction = async (
     id: string,
-    input: Record<string, unknown> = {},
-    options: DispatchOptions = {},
-  ): Promise<unknown> => (await dispatchCore(id, input, options)).value;
+    input?: Record<string, unknown>,
+    options?: DispatchOptions,
+  ): Promise<unknown> => {
+    const r = await dispatchCore(id, input, options);
+    return r === CANCELLED ? undefined : r;
+  };
 
   const unregisterAction = (id: string) => {
     if (map.delete(id)) {
@@ -90,28 +100,29 @@ export function createActionRegistry(opts: ActionRegistryOptions): ActionRegistr
 
   return {
     registerAction: (a) => {
-      if (map.has(a.id)) unMcp(a.id);
+      unMcp(a.id);
       map.set(a.id, a);
       const host = opts.webMcp ? getHost() : undefined;
       if (typeof host?.registerTool === "function") {
-        try {
-          void host.registerTool({
+        void quiet(() => {
+          const done = host!.registerTool!({
             name: a.id,
             description: a.description,
             inputSchema: a.inputSchema,
             outputSchema: a.outputSchema,
             execute: async (args, ctx) => {
               const r = await dispatchCore(a.id, args ?? {}, { signal: ctx?.signal });
-              const payload = r.cancelled
-                ? { ok: false, cancelled: true }
-                : r.value === undefined
-                  ? { ok: true }
-                  : r.value;
-              return { content: [{ type: "text", text: JSON.stringify(payload) }] };
+              let text: string | undefined;
+              // The action already ran: an unserializable result must not look like a failure.
+              try {
+                text = JSON.stringify(r);
+              } catch {}
+              return { content: [{ type: "text", text: text ?? '{"ok":true}' }] };
             },
           });
           mcp.add(a.id);
-        } catch {}
+          return done;
+        });
       }
       emit();
       return () => {
@@ -122,12 +133,11 @@ export function createActionRegistry(opts: ActionRegistryOptions): ActionRegistr
     dispatchAction,
     listActions: list,
     getAction: (id) => map.get(id),
-    onActionsChange: (cb) => (subs.add(cb), () => subs.delete(cb)),
+    onActionsChange: subscribeTo(subs),
     undoLast: async () => {
       const fn = undos.pop();
-      if (!fn) return false;
-      await fn();
-      return true;
+      await fn?.();
+      return !!fn;
     },
     undoCount: () => undos.length,
     destroy: () => {
