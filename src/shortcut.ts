@@ -1,7 +1,7 @@
 export function matchesShortcut(e: KeyboardEvent, shortcut: string): boolean {
   if (typeof e.key !== "string") return false;
   // A trailing "+" is the plus key itself ("Mod++"), not a separator.
-  const parts = shortcut.toLowerCase().replace(/\+\s*$/, "plus").split("+").map((p) => p.trim()).filter(Boolean);
+  const parts = shortcut.trim().toLowerCase().replace(/\+$/, "plus").split(/\s*\+\s*/);
   const key = parts.pop();
   if (!key) return false;
   const m = new Set(parts);

@@ -29,6 +29,19 @@ When building or modifying web UIs in this repo, keep them **Skydive-first, huma
 - Keep pointer interactions working seamlessly for humans; guard destructive buttons with \`data-agent-confirm\` or \`destructive: true\`, emit explicit \`data-agent-state\` / \`setState()\` status signals, and support Instant Mode / \`prefers-reduced-motion\`.
 ${FENCE_END}`;
 
+/**
+ * Range of the first well-formed fenced block: an opener and closer with no other marker
+ * between them. Stray markers (unclosed, orphaned, reversed) are never paired across another
+ * marker, so the user text around them is left alone.
+ */
+function findFencedBlock(text: string): { start: number; end: number } | null {
+  const firstStart = text.indexOf(FENCE_START);
+  if (firstStart === -1) return null;
+  const endIdx = text.indexOf(FENCE_END, firstStart);
+  if (endIdx === -1) return null;
+  return { start: text.lastIndexOf(FENCE_START, endIdx), end: endIdx + FENCE_END.length };
+}
+
 function resolveBundledSkillPath(): string {
   const here = dirname(fileURLToPath(import.meta.url));
   const candidates = [
@@ -88,13 +101,9 @@ export async function initSkill(opts: {
       let next = `${AGENTS_MD_BLOCK}\n`;
       if (existsSync(dest)) {
         const current = await readFile(dest, "utf8");
-        const startIdx = current.indexOf(FENCE_START);
-        const endIdx = current.indexOf(FENCE_END);
-        if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
-          next =
-            current.slice(0, startIdx) +
-            AGENTS_MD_BLOCK +
-            current.slice(endIdx + FENCE_END.length);
+        const block = findFencedBlock(current);
+        if (block) {
+          next = current.slice(0, block.start) + AGENTS_MD_BLOCK + current.slice(block.end);
         } else {
           const sep = current.endsWith("\n") ? "\n" : "\n\n";
           next = `${current}${sep}${AGENTS_MD_BLOCK}\n`;

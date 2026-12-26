@@ -32,6 +32,16 @@ export function createDeclarativeBinder(opts: {
   const freed = new Set<string>();
   const bypass = new WeakSet<Element>();
 
+  /** Clicks `el` past the confirm guard; the token never outlives the click, even if it is ignored. */
+  const clickApproved = (el: HTMLElement) => {
+    bypass.add(el);
+    try {
+      el.click();
+    } finally {
+      bypass.delete(el);
+    }
+  };
+
   const release = (el: HTMLElement) => {
     const b = bound.get(el);
     if (!b) return;
@@ -45,8 +55,9 @@ export function createDeclarativeBinder(opts: {
     const id = el.dataset.agentAction?.trim();
     if (!id || !el.isConnected) return;
     const title = labelOf(el, id);
-    const msg = el.dataset.agentConfirm;
-    const destructive = msg !== undefined;
+    // Presence alone marks it destructive, and some DOMs' `dataset` reports "" as undefined.
+    const msg = el.getAttribute("data-agent-confirm");
+    const destructive = msg !== null;
     const action: AgentAction = {
       id,
       title,
@@ -59,20 +70,16 @@ export function createDeclarativeBinder(opts: {
           el.focus();
           return { focused: id };
         }
-        if (destructive) bypass.add(el);
-        try {
-          el.click();
-        } finally {
-          bypass.delete(el);
-        }
+        if (destructive) clickApproved(el);
+        else el.click();
         return { triggered: id };
       },
     };
     bound.set(el, [action, opts.registry.registerAction(action)]);
   };
 
-  const scan = (root: ParentNode) => {
-    if (root instanceof HTMLElement && root.hasAttribute("data-agent-action")) bind(root);
+  const scan = (root: HTMLElement) => {
+    bind(root);
     root.querySelectorAll<HTMLElement>("[data-agent-action]").forEach(bind);
   };
 
@@ -99,31 +106,16 @@ export function createDeclarativeBinder(opts: {
     });
   }
 
-  const offClick = on(
-    document,
-    "click",
-    (e: MouseEvent) => {
-      const el = e.target instanceof Element ? e.target.closest("[data-agent-confirm]") : null;
-      if (!(el instanceof HTMLElement)) return;
-      if (bypass.delete(el)) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      const title = labelOf(el, "Confirm Action");
-      void opts.confirmGate
-        .requestConfirmation({ title, message: el.dataset.agentConfirm || `Confirm "${title}"?` })
-        .then((ok) => {
-          if (ok) {
-            bypass.add(el);
-            try {
-              el.click();
-            } finally {
-              bypass.delete(el);
-            }
-          }
-        });
-    },
-    true,
-  );
+  const offClick = on(document, "click", (e: MouseEvent) => {
+    const el = (e.target as Element | null)?.closest?.("[data-agent-confirm]");
+    if (!(el instanceof HTMLElement) || bypass.delete(el)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const title = labelOf(el, "Confirm Action");
+    void opts.confirmGate
+      .requestConfirmation({ title, message: el.dataset.agentConfirm || `Confirm "${title}"?` })
+      .then((ok) => ok && clickApproved(el));
+  });
 
   return {
     claim: (el) => {

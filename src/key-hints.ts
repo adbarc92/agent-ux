@@ -1,4 +1,4 @@
-import { ensureShadowStyle, isTextControl, mk, on } from "./dom.js";
+import { hasMod, isTextControl, mk, on } from "./dom.js";
 import { matchesShortcut } from "./shortcut.js";
 
 export interface KeyHintsOptions {
@@ -12,141 +12,108 @@ export interface KeyHintsOptions {
 export interface KeyHintsController {
   show: () => void;
   hide: () => void;
-  toggle: () => void;
   isVisible: () => boolean;
   destroy: () => void;
+}
+
+interface Hint {
+  code: string;
+  el: HTMLElement;
+  badge: HTMLElement;
 }
 
 const SEL =
   'button:not([disabled]),a[href],input:not([type="hidden"]):not([disabled]),select:not([disabled]),textarea:not([disabled]),[role="button"],[role="menuitem"],[data-agent-action]';
 
-function normalizeCharset(cs: string): string {
-  const uniq = Array.from(new Set((cs || "").toLowerCase())).join("");
-  return uniq.length >= 2 ? uniq : "asdfghjkl";
-}
-
-function codesFor(n: number, c: string): string[] {
-  let len = 1;
-  while (c.length ** len < n) len++;
-  const out: string[] = [];
-  const build = (prefix: string) => {
-    if (out.length >= n) return;
-    if (prefix.length === len) {
-      out.push(prefix);
-      return;
-    }
-    for (let i = 0; i < c.length && out.length < n; i++) build(prefix + c[i]!);
-  };
-  build("");
-  return out;
-}
-
 export function createKeyHints(opts: KeyHintsOptions): KeyHintsController {
-  ensureShadowStyle(opts.shadowRoot);
-  const activeCharset = normalizeCharset(opts.charset);
-  let visible = false;
+  let chars = [...new Set(opts.charset.toLowerCase())];
+  // One character cannot form distinct codes of equal length.
+  if (chars.length < 2) chars = [..."asdfghjkl"];
   let typed = "";
-  let layer: HTMLDivElement | null = null;
-  let entries: Array<{ code: string; el: HTMLElement; badge: HTMLSpanElement }> = [];
-  let start: { x: number; y: number } | null = null;
+  let layer: HTMLElement | null = null;
+  let entries: Hint[] = [];
+  let start: [number, number] | null = null;
 
   const hide = () => {
-    if (!visible) return;
-    visible = false;
-    typed = "";
-    start = null;
-    entries = [];
     layer?.remove();
-    layer = null;
+    layer = start = null;
+    typed = "";
+    entries = [];
   };
 
   const show = () => {
     if (opts.isBlocked?.()) return;
     hide();
-    const vw = window.innerWidth || 1024;
-    const vh = window.innerHeight || 768;
-    const visibleEls: Array<{ el: HTMLElement; r: DOMRect }> = [];
+    const found: Array<[HTMLElement, DOMRect]> = [];
     for (const el of document.querySelectorAll<HTMLElement>(SEL)) {
       const r = el.getBoundingClientRect();
-      if (r.width <= 0 || r.height <= 0) continue;
-      if (r.bottom <= 0 || r.top >= vh || r.right <= 0 || r.left >= vw) continue;
-      if (window.getComputedStyle?.(el)?.visibility === "hidden") continue;
-      visibleEls.push({ el, r });
+      if (
+        r.width > 0 &&
+        r.height > 0 &&
+        r.bottom > 0 &&
+        r.right > 0 &&
+        r.top < (window.innerHeight || 768) &&
+        r.left < (window.innerWidth || 1024) &&
+        window.getComputedStyle?.(el)?.visibility !== "hidden"
+      ) {
+        found.push([el, r]);
+      }
     }
-    if (!visibleEls.length) return;
-    const codes = codesFor(visibleEls.length, activeCharset);
+    if (!found.length) return;
+    // Equal-length codes, so none is a prefix of another.
+    let codes = [""];
+    do codes = codes.flatMap((p) => chars.map((c) => p + c));
+    while (codes.length < found.length);
     const wrap = mk("div", "hl");
-    entries = visibleEls.map(({ el, r }, i) => {
+    entries = found.map(([el, r], i) => {
       const code = codes[i]!;
       const badge = mk("span", "ht", code.toUpperCase(), { "data-hint-code": code });
       badge.style.top = `${Math.max(0, r.top)}px`;
       badge.style.left = `${Math.max(0, r.left)}px`;
-      wrap.appendChild(badge);
+      wrap.append(badge);
       return { code, el, badge };
     });
-    opts.shadowRoot.appendChild(wrap);
+    opts.shadowRoot.append(wrap);
     layer = wrap;
-    visible = true;
   };
 
-  const toggle = () => (visible ? hide() : show());
+  const offKey = on(document, "keydown", (e: KeyboardEvent) => {
+    if (opts.isBlocked?.()) return;
+    const toggle = matchesShortcut(e, opts.shortcut);
+    const esc = e.key === "Escape";
+    // Autofill dispatches keydown events that have no key.
+    const ch = e.key?.toLowerCase();
+    if (!toggle && !(layer && (esc || (!hasMod(e) && chars.includes(ch))))) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (toggle && !layer) return show();
+    if (toggle || esc) return hide();
+    typed += ch;
+    let hit: Hint | undefined;
+    for (const x of entries) {
+      if (x.code.startsWith(typed)) hit = x;
+      else x.badge.style.display = "none";
+    }
+    if (hit && hit.code !== typed) return;
+    hide();
+    if (!hit) return;
+    const { el } = hit;
+    const id = el.dataset.agentAction?.trim();
+    if (id) void opts.dispatchAction(id, el);
+    else if (isTextControl(el)) el.focus();
+    else el.click();
+  });
 
-  const offKey = on(
-    document,
-    "keydown",
-    (e: KeyboardEvent) => {
-      if (opts.isBlocked?.()) return;
-      if (matchesShortcut(e, opts.shortcut)) {
-        e.preventDefault();
-        e.stopPropagation();
-        toggle();
-        return;
-      }
-      if (!visible) return;
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        hide();
-        return;
-      }
-      if (typeof e.key !== "string" || e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
-      const ch = e.key.toLowerCase();
-      if (!activeCharset.includes(ch)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      typed += ch;
-      const hits = entries.filter((x) => x.code.startsWith(typed));
-      if (!hits.length) return hide();
-      const exact = hits.find((x) => x.code === typed);
-      if (exact) {
-        hide();
-        const id = exact.el.dataset.agentAction?.trim();
-        if (id) void opts.dispatchAction(id, exact.el);
-        else if (isTextControl(exact.el)) exact.el.focus();
-        else exact.el.click();
-        return;
-      }
-      entries.forEach((x) => (x.badge.style.display = x.code.startsWith(typed) ? "" : "none"));
-    },
-    true,
-  );
-
-  const offMove = on(
-    document,
-    "mousemove",
-    (e: MouseEvent) => {
-      if (!visible) return;
-      if (!start) start = { x: e.clientX, y: e.clientY };
-      else if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 16) hide();
-    },
-    true,
-  );
+  const offMove = on(document, "mousemove", (e: MouseEvent) => {
+    if (!layer) return;
+    start ??= [e.clientX, e.clientY];
+    if (Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 16) hide();
+  });
 
   return {
     show,
     hide,
-    toggle,
-    isVisible: () => visible,
+    isVisible: () => !!layer,
     destroy: () => {
       hide();
       offKey();
