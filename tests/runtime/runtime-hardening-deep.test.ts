@@ -801,6 +801,24 @@ describe("CommandBar hardening", () => {
     expect(t.bar.isOpen()).toBe(false);
   });
 
+  it.each<[string, number | undefined, string | number | undefined, string | number]>([
+    ["index 0", 0, undefined, 1],
+    ["index 1", 1, undefined, "1"],
+    ["a numeric default", undefined, 1, 1],
+    ["a string default", undefined, "1", "1"],
+  ])("keeps enum members 1 and \"1\" distinct when chosen by %s", (_name, index, def, expected) => {
+    const t = setup([
+      action("pick", {
+        inputSchema: { type: "object", properties: { v: { enum: [1, "1"], default: def } } },
+      }),
+    ]);
+    t.bar.open();
+    press(t.input(), "Enter");
+    if (index !== undefined) t.field<HTMLSelectElement>("v").selectedIndex = index;
+    t.submit();
+    expect(t.dispatch).toHaveBeenCalledExactlyOnceWith("pick", { v: expected });
+  });
+
   it("neither list keys nor registry changes can wipe or bypass an open argument form", () => {
     const t = setup([formAction, action("other")]);
     t.bar.open();
@@ -923,6 +941,26 @@ describe("KeyHints hardening", () => {
     const t = setup({ charset });
     t.hints.show();
     expect(t.codes()).toEqual(expected);
+  });
+
+  it("builds only as many equal-length codes as there are targets, even for a large charset", () => {
+    const charset = Array.from({ length: 200 }, (_, i) => String.fromCodePoint(0x4e00 + i)).join("");
+    for (let i = 0; i < 201; i++) place(add("button"));
+    const t = setup({ charset });
+    // The former generator expanded whole levels: 200 * 200 codes for 201 targets.
+    const flatMap = vi.spyOn(Array.prototype, "flatMap");
+    let largest: number;
+    try {
+      t.hints.show();
+      largest = Math.max(0, ...flatMap.mock.results.map((r) => (r.value as unknown[]).length));
+    } finally {
+      flatMap.mockRestore();
+    }
+    expect(largest).toBeLessThanOrEqual(201);
+    const codes = t.codes();
+    expect(codes.length).toBe(201);
+    expect(new Set(codes).size).toBe(201);
+    expect(codes.every((c) => c?.length === 2)).toBe(true);
   });
 
   it("narrows badges as a multi-key code is typed, then clicks only the exact target", () => {
@@ -1305,6 +1343,34 @@ describe("DeclarativeBinder hardening", () => {
     registry.registerAction(owned);
     binder.claim(first);
     expect(registry.getAction("dup")).toBe(owned);
+  });
+
+  it("a metadata change never overwrites an action the app registered over the same id", async () => {
+    const button = add("button", { "data-agent-action": "save" }, "Save");
+    const other = add("button", { "data-agent-action": "other" }, "Other");
+    const { registry } = setup();
+    const owned = action("save", { execute: () => "app" });
+    registry.registerAction(owned);
+    button.setAttribute("aria-label", "Save now");
+    // Mutated last, so seeing its new title proves the change above was processed too.
+    other.setAttribute("aria-label", "Other now");
+    await vi.waitFor(() => expect(registry.getAction("other")?.title).toBe("Other now"));
+    expect(registry.getAction("save")).toBe(owned);
+    await expect(registry.dispatchAction("save")).resolves.toBe("app");
+
+    button.remove();
+    other.remove();
+    await vi.waitFor(() => expect(registry.getAction("other")).toBeUndefined());
+    expect(registry.getAction("save")).toBe(owned);
+  });
+
+  it("releases an action whose element moves into a shadow root the observer cannot see", async () => {
+    const button = add("button", { "data-agent-action": "moved" });
+    const { registry, shadow } = setup();
+    expect(ids(registry)).toEqual(["moved"]);
+    shadow.appendChild(button);
+    expect(button.isConnected).toBe(true);
+    await vi.waitFor(() => expect(ids(registry)).toEqual([]));
   });
 
   it("focuses text controls and clicks everything else", async () => {

@@ -42,6 +42,12 @@ export function createDeclarativeBinder(opts: {
     }
   };
 
+  /** Whether `a` was registered from an element here, rather than by the app itself. */
+  const ours = (a?: AgentAction) => [...bound.values()].some(([b]) => b === a);
+
+  /** Unlike `isConnected`, false inside shadow roots, which the observer cannot see into. */
+  const observed = (el: HTMLElement) => document.body?.contains(el);
+
   const release = (el: HTMLElement) => {
     const b = bound.get(el);
     if (!b) return;
@@ -53,7 +59,7 @@ export function createDeclarativeBinder(opts: {
   const bind = (el: HTMLElement) => {
     release(el);
     const id = el.dataset.agentAction?.trim();
-    if (!id || !el.isConnected) return;
+    if (!id || !observed(el)) return;
     const title = labelOf(el, id);
     // Presence alone marks it destructive, and some DOMs' `dataset` reports "" as undefined.
     const msg = el.getAttribute("data-agent-confirm");
@@ -75,7 +81,9 @@ export function createDeclarativeBinder(opts: {
         return { triggered: id };
       },
     };
-    bound.set(el, [action, opts.registry.registerAction(action)]);
+    const cur = opts.registry.getAction(id);
+    // Never overwrite an action the app registered itself.
+    bound.set(el, [action, cur && !ours(cur) ? () => {} : opts.registry.registerAction(action)]);
   };
 
   const scan = (root: HTMLElement) => {
@@ -88,7 +96,7 @@ export function createDeclarativeBinder(opts: {
       if (m.type === "attributes" && m.target instanceof HTMLElement) bind(m.target);
       else m.addedNodes.forEach((n) => n instanceof HTMLElement && scan(n));
     }
-    bound.forEach((_, el) => el.isConnected || release(el));
+    bound.forEach((_, el) => observed(el) || release(el));
     // An id is still live while any other element declares it: hand it to a survivor.
     freed.forEach((id) =>
       bound.forEach(([a], el) => a.id === id && !opts.registry.getAction(id) && bind(el)),
@@ -122,7 +130,7 @@ export function createDeclarativeBinder(opts: {
       const mine = bound.get(el)?.[0];
       const cur = mine && opts.registry.getAction(mine.id);
       // Only take the id from another element, never from an action the app registered itself.
-      if (cur !== mine && [...bound.values()].some(([a]) => a === cur)) bind(el);
+      if (cur !== mine && ours(cur)) bind(el);
     },
     destroy: () => {
       observer.disconnect();

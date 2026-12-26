@@ -60,12 +60,15 @@ export function createCommandBar(opts: CommandBarOptions): CommandBarController 
       s.enum?.forEach((v) => f.append(mk("option", "", String(v), { value: String(v) })));
       if (bool) (f as HTMLInputElement).checked = !!s.default;
       else {
-        if (s.default !== undefined) f.value = String(s.default);
+        const i = s.enum?.indexOf(s.default as string) ?? -1;
+        if (i >= 0) (f as HTMLSelectElement).selectedIndex = i;
+        else if (s.default !== undefined) f.value = String(s.default);
         f.required = !!a.inputSchema?.required?.includes(k);
       }
       reads.push((args) => {
-        // Enum members keep their declared type; a blank number is omitted, not sent as 0.
-        const v = s.enum?.find((o) => String(o) === f.value) ?? f.value;
+        // Enum members resolve by position, so 1 and "1" stay distinct; a blank number is
+        // omitted, not sent as 0.
+        const v = s.enum?.[(f as HTMLSelectElement).selectedIndex] ?? f.value;
         if (bool) args[k] = (f as HTMLInputElement).checked;
         else if (!num) args[k] = v;
         else if (v !== "") args[k] = Number(v);

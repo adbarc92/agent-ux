@@ -61,12 +61,14 @@ export function createKeyHints(opts: KeyHintsOptions): KeyHintsController {
     }
     if (!found.length) return;
     // Equal-length codes, so none is a prefix of another.
-    let codes = [""];
-    do codes = codes.flatMap((p) => chars.map((c) => p + c));
-    while (codes.length < found.length);
+    const base = chars.length;
+    let len = 1;
+    while (base ** len < found.length) len++;
     const wrap = mk("div", "hl");
     entries = found.map(([el, r], i) => {
-      const code = codes[i]!;
+      // `i` written in base `base`, padded to `len` digits.
+      let code = "";
+      for (let d = len, n = i; d--; n = Math.floor(n / base)) code = chars[n % base] + code;
       const badge = mk("span", "ht", code.toUpperCase(), { "data-hint-code": code });
       badge.style.top = `${Math.max(0, r.top)}px`;
       badge.style.left = `${Math.max(0, r.left)}px`;
