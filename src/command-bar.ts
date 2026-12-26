@@ -1,6 +1,6 @@
-import { ensureShadowStyle, mk, on } from "./dom.js";
+import { dismiss, ensureShadowStyle, mk, on } from "./dom.js";
 import { matchesShortcut } from "./shortcut.js";
-import type { AgentAction, DispatchOptions } from "./types.js";
+import type { AgentAction, DispatchOptions, JsonSchemaProperty } from "./types.js";
 
 export interface CommandBarOptions {
   shadowRoot: ShadowRoot;
@@ -29,18 +29,19 @@ export function createCommandBar(opts: CommandBarOptions): CommandBarController 
   let formAction: AgentAction | null = null;
   let wrap: HTMLDivElement | null = null;
   let body: HTMLDivElement | null = null;
+  let prev: Element | null = null;
 
   const close = () => {
     if (!opened) return;
     opened = false;
     formAction = null;
-    wrap?.remove();
+    dismiss(opts.shadowRoot, wrap, prev);
     wrap = body = null;
   };
 
   const run = (a: AgentAction) => {
     const props = a.inputSchema?.properties;
-    if (props && Object.keys(props).length && formAction !== a) {
+    if (props && Object.keys(props).length) {
       formAction = a;
       render();
       return;
@@ -57,7 +58,7 @@ export function createCommandBar(opts: CommandBarOptions): CommandBarController 
       const a = formAction;
       const form = mk("form", "fm", undefined, { "data-cmd-form": "" });
       form.appendChild(mk("div", "ttl", a.title));
-      const fields: Array<[string, string | undefined, HTMLInputElement | HTMLSelectElement]> = [];
+      const fields: Array<[string, JsonSchemaProperty, HTMLInputElement | HTMLSelectElement]> = [];
       for (const [k, s] of Object.entries(props)) {
         const lb = mk("label", "lb", s.description ? `${k} — ${s.description}` : k);
         let f: HTMLInputElement | HTMLSelectElement;
@@ -68,11 +69,16 @@ export function createCommandBar(opts: CommandBarOptions): CommandBarController 
           f = mk("input", "fd", undefined, {
             name: k,
             type: s.type === "boolean" ? "checkbox" : s.type === "number" || s.type === "integer" ? "number" : "text",
+            // Number inputs default to step=1, which makes browsers refuse to submit 1.5.
+            step: s.type === "integer" ? "1" : "any",
           });
         }
         if (s.type === "boolean") (f as HTMLInputElement).checked = !!s.default;
-        else if (s.default !== undefined) f.value = String(s.default);
-        fields.push([k, s.type, f]);
+        else {
+          if (s.default !== undefined) f.value = String(s.default);
+          f.required = !!a.inputSchema?.required?.includes(k);
+        }
+        fields.push([k, s, f]);
         lb.appendChild(f);
         form.appendChild(lb);
       }
@@ -80,8 +86,12 @@ export function createCommandBar(opts: CommandBarOptions): CommandBarController 
       form.onsubmit = (e) => {
         e.preventDefault();
         const args: Record<string, unknown> = {};
-        for (const [k, t, el] of fields) {
-          args[k] = t === "boolean" ? (el as HTMLInputElement).checked : t === "number" || t === "integer" ? Number(el.value) : el.value;
+        for (const [k, s, el] of fields) {
+          // Enum members keep their declared type; a blank number is omitted, not sent as 0.
+          const v = s.enum?.find((o) => String(o) === el.value) ?? el.value;
+          if (s.type === "boolean") args[k] = (el as HTMLInputElement).checked;
+          else if (s.type !== "number" && s.type !== "integer") args[k] = v;
+          else if (v !== "") args[k] = Number(v);
         }
         close();
         void opts.dispatchAction(a.id, args);
@@ -107,6 +117,7 @@ export function createCommandBar(opts: CommandBarOptions): CommandBarController 
   const open = () => {
     if (opened || opts.isBlocked?.()) return;
     opts.onOpen?.();
+    prev = document.activeElement;
     opened = true;
     query = "";
     idx = 0;
@@ -124,6 +135,9 @@ export function createCommandBar(opts: CommandBarOptions): CommandBarController 
       if (e.key === "Escape") {
         e.preventDefault();
         close();
+      } else if (formAction || e.isComposing) {
+        // List keys must not wipe or bypass an open argument form, nor steal the Enter that
+        // commits an IME composition.
       } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
         if (filtered.length) {
@@ -150,12 +164,11 @@ export function createCommandBar(opts: CommandBarOptions): CommandBarController 
     "keydown",
     (e: KeyboardEvent) => {
       if (opts.isBlocked?.()) return;
-      if (matchesShortcut(e, opts.shortcut)) {
+      if (matchesShortcut(e, opts.shortcut) || (opened && e.key === "Escape")) {
         e.preventDefault();
+        // One Escape closes one layer: keep it from the page's own dialogs.
+        if (opened) e.stopPropagation();
         toggle();
-      } else if (opened && e.key === "Escape") {
-        e.preventDefault();
-        close();
       }
     },
     true,

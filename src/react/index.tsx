@@ -30,6 +30,24 @@ function createProviderBridge(getOptions: () => AgentUXOptions | undefined): Pro
   const actionSubs = new Set<(a: AgentAction[]) => void>();
   const registeredActions = new Map<string, AgentAction>();
   let unsubs: Array<() => void> = [];
+  let unmounted = false;
+
+  /**
+   * Runs `fn` against the live runtime. After an unmount it waits one microtask: a StrictMode
+   * remount has called mount() by then, while a real unmount must not resurrect the runtime
+   * (nothing would ever destroy it), so the call is dropped.
+   */
+  const fire = (fn: (ux: AgentUXInstance) => void): void => {
+    if (!unmounted) return fn(ensureLive());
+    void whenRemounted(fn, () => undefined);
+  };
+  const whenRemounted = async <T,>(
+    fn: (ux: AgentUXInstance) => T | Promise<T>,
+    orElse: () => T,
+  ): Promise<T> => {
+    await Promise.resolve();
+    return unmounted ? orElse() : fn(ensureLive());
+  };
 
   const ensureLive = (): AgentUXInstance => {
     if (live) return live;
@@ -63,7 +81,15 @@ function createProviderBridge(getOptions: () => AgentUXOptions | undefined): Pro
       registeredActions.delete(id);
       live?.unregisterAction(id);
     },
-    dispatchAction: (id, input, opts) => ensureLive().dispatchAction(id, input, opts),
+    dispatchAction: (id, input, opts) =>
+      unmounted
+        ? whenRemounted<unknown>(
+            (ux) => ux.dispatchAction(id, input, opts),
+            () => {
+              throw new Error(`Action "${id}" not found: <AgentUXProvider> is unmounted`);
+            },
+          )
+        : ensureLive().dispatchAction(id, input, opts),
     listActions: () => (live ? live.listActions() : Array.from(registeredActions.values())),
     onActionsChange: (cb) => {
       actionSubs.add(cb);
@@ -72,22 +98,25 @@ function createProviderBridge(getOptions: () => AgentUXOptions | undefined): Pro
     undoLast: () => (live ? live.undoLast() : Promise.resolve(false)),
     undoCount: () => (live ? live.undoCount() : 0),
     isInstantMode: () => (live ? live.isInstantMode() : false),
-    setInstantMode: (mode) => ensureLive().setInstantMode(mode),
+    setInstantMode: (mode) => fire((ux) => ux.setInstantMode(mode)),
     onInstantModeChange: (cb) => {
       instantSubs.add(cb);
       return () => instantSubs.delete(cb);
     },
-    openCommandBar: () => ensureLive().openCommandBar(),
+    openCommandBar: () => fire((ux) => ux.openCommandBar()),
     closeCommandBar: () => live?.closeCommandBar(),
-    showHints: () => ensureLive().showHints(),
+    showHints: () => fire((ux) => ux.showHints()),
     hideHints: () => live?.hideHints(),
-    setState: (status, message, scope) => ensureLive().setState(status, message, scope),
+    setState: (status, message, scope) => fire((ux) => ux.setState(status, message, scope)),
     getState: () => (live ? live.getState() : IDLE_SNAPSHOT),
     onStateChange: (cb) => {
       stateSubs.add(cb);
       return () => stateSubs.delete(cb);
     },
-    requestConfirmation: (req) => ensureLive().requestConfirmation(req),
+    requestConfirmation: (req) =>
+      unmounted
+        ? whenRemounted<boolean>((ux) => ux.requestConfirmation(req), () => false)
+        : ensureLive().requestConfirmation(req),
     destroy: () => {
       unsubs.forEach((u) => u());
       unsubs = [];
@@ -99,9 +128,11 @@ function createProviderBridge(getOptions: () => AgentUXOptions | undefined): Pro
   return {
     api,
     mount: () => {
+      unmounted = false;
       ensureLive();
     },
     unmount: () => {
+      unmounted = true;
       api.destroy();
     },
   };

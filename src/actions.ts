@@ -38,16 +38,18 @@ export function createActionRegistry(opts: ActionRegistryOptions): ActionRegistr
   const undos: Array<() => void | Promise<void>> = [];
 
   const list = () => [...map.values()];
-  const emit = () => {
-    const snap = list();
-    subs.forEach((cb) => cb(snap));
+  // Re-read per subscriber: one may register an action and re-enter emit() mid-loop.
+  const emit = () => subs.forEach((cb) => cb(list()));
+
+  /** WebMCP hosts may throw or reject; neither may break (or leak out of) the registry. */
+  const quiet = async (fn: () => void | Promise<void>) => {
+    try {
+      await fn();
+    } catch {}
   };
 
   const unMcp = (id: string) => {
-    if (!mcp.delete(id)) return;
-    try {
-      void getHost()?.unregisterTool?.(id);
-    } catch {}
+    if (mcp.delete(id)) void quiet(() => getHost()?.unregisterTool?.(id));
   };
 
   const dispatchCore = async (
@@ -77,8 +79,8 @@ export function createActionRegistry(opts: ActionRegistryOptions): ActionRegistr
 
   const dispatchAction = async (
     id: string,
-    input: Record<string, unknown> = {},
-    options: DispatchOptions = {},
+    input?: Record<string, unknown>,
+    options?: DispatchOptions,
   ): Promise<unknown> => (await dispatchCore(id, input, options)).value;
 
   const unregisterAction = (id: string) => {
@@ -94,24 +96,25 @@ export function createActionRegistry(opts: ActionRegistryOptions): ActionRegistr
       map.set(a.id, a);
       const host = opts.webMcp ? getHost() : undefined;
       if (typeof host?.registerTool === "function") {
-        try {
-          void host.registerTool({
+        void quiet(() => {
+          const done = host!.registerTool!({
             name: a.id,
             description: a.description,
             inputSchema: a.inputSchema,
             outputSchema: a.outputSchema,
             execute: async (args, ctx) => {
               const r = await dispatchCore(a.id, args ?? {}, { signal: ctx?.signal });
-              const payload = r.cancelled
-                ? { ok: false, cancelled: true }
-                : r.value === undefined
-                  ? { ok: true }
-                  : r.value;
-              return { content: [{ type: "text", text: JSON.stringify(payload) }] };
+              let text: string | undefined;
+              // The action already ran: an unserializable result must not look like a failure.
+              try {
+                text = JSON.stringify(r.cancelled ? { ok: false, cancelled: true } : r.value);
+              } catch {}
+              return { content: [{ type: "text", text: text ?? '{"ok":true}' }] };
             },
           });
           mcp.add(a.id);
-        } catch {}
+          return done;
+        });
       }
       emit();
       return () => {

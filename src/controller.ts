@@ -26,7 +26,8 @@ function noopInstance(): AgentUXInstance {
     isInstantMode: () => false,
     getState: () => idle,
   };
-  return new Proxy(map, { get: (t, k: string) => t[k] ?? noop }) as unknown as AgentUXInstance;
+  // `then` must stay undefined: a callable one makes `await createAgentUX()` hang forever.
+  return new Proxy(map, { get: (t, k: string) => t[k] ?? (k === "then" ? undefined : noop) }) as unknown as AgentUXInstance;
 }
 
 export function createAgentUX(options: AgentUXOptions = {}): AgentUXInstance {
@@ -72,7 +73,7 @@ export function createAgentUX(options: AgentUXOptions = {}): AgentUXInstance {
           shadowRoot,
           shortcut: (typeof kh === "object" && kh.shortcut) || "Alt+/",
           charset: (typeof kh === "object" && kh.charset) || "asdfghjklqwertyuiop",
-          dispatchAction: (id) => reg.dispatchAction(id),
+          dispatchAction: (id, el) => (decl?.claim(el), reg.dispatchAction(id)),
           isBlocked: () => gate.isOpen() || Boolean(bar?.isOpen()),
         });
 
@@ -91,7 +92,8 @@ export function createAgentUX(options: AgentUXOptions = {}): AgentUXInstance {
     document,
     "keydown",
     (e: KeyboardEvent) => {
-      if (gate.isOpen() || bar?.isOpen() || hints?.isVisible()) return;
+      // An overlay that just closed itself on this very key has already consumed it.
+      if (e.defaultPrevented || gate.isOpen() || bar?.isOpen() || hints?.isVisible()) return;
       const path = e.composedPath?.() ?? [e.target];
       if (!(e.ctrlKey || e.metaKey || e.altKey) && path.some(isEditableNode)) return;
       const hit = reg.listActions().find((a) => a.shortcut && matchesShortcut(e, a.shortcut));
@@ -104,17 +106,24 @@ export function createAgentUX(options: AgentUXOptions = {}): AgentUXInstance {
   );
 
   let dead = false;
+  /** Late calls (async work settling after destroy) must not touch the page again. */
+  const live =
+    <A extends unknown[]>(fn: (...args: A) => void) =>
+    (...args: A) => {
+      if (!dead) fn(...args);
+    };
   const { getAction: _ignored, destroy: destroyReg, ...regApi } = reg;
   const instance: AgentUXInstance = {
     ...regApi,
+    registerAction: (a) => (dead ? () => {} : reg.registerAction(a)),
     isInstantMode: instant.isInstantMode,
-    setInstantMode: instant.setMode,
+    setInstantMode: live(instant.setMode),
     onInstantModeChange: instant.onChange,
     openCommandBar: () => bar?.open(),
     closeCommandBar: () => bar?.close(),
     showHints: () => hints?.show(),
     hideHints: () => hints?.hide(),
-    setState: badge.setState,
+    setState: live(badge.setState),
     getState: badge.getState,
     onStateChange: badge.onChange,
     requestConfirmation: gate.requestConfirmation,

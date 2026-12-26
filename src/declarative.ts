@@ -1,8 +1,11 @@
 import type { ActionRegistry } from "./actions.js";
 import type { ConfirmGateController } from "./confirm-gate.js";
 import { isTextControl, on } from "./dom.js";
+import type { AgentAction } from "./types.js";
 
 export interface DeclarativeController {
+  /** Makes `el` the target of its action id when several elements declare the same id. */
+  claim: (el: HTMLElement) => void;
   destroy: () => void;
 }
 
@@ -12,50 +15,60 @@ const ATTRS = [
   "data-agent-description",
   "data-agent-shortcut",
   "data-agent-confirm",
+  "aria-label",
 ];
 
+/** First non-blank label, on one line: markup indentation must not leak into titles or search. */
 const labelOf = (el: HTMLElement, fallback: string) =>
-  el.dataset.agentLabel || el.getAttribute("aria-label") || el.textContent?.trim() || fallback;
+  [el.dataset.agentLabel, el.getAttribute("aria-label"), el.textContent]
+    .map((s) => s?.replace(/\s+/g, " ").trim())
+    .find(Boolean) ?? fallback;
 
 export function createDeclarativeBinder(opts: {
   registry: ActionRegistry;
   confirmGate: ConfirmGateController;
 }): DeclarativeController {
-  const disposers = new Map<HTMLElement, () => void>();
+  const bound = new Map<HTMLElement, [AgentAction, () => void]>();
+  const freed = new Set<string>();
   const bypass = new WeakSet<Element>();
 
+  const release = (el: HTMLElement) => {
+    const b = bound.get(el);
+    if (!b) return;
+    bound.delete(el);
+    freed.add(b[0].id);
+    b[1]();
+  };
+
   const bind = (el: HTMLElement) => {
-    disposers.get(el)?.();
-    disposers.delete(el);
+    release(el);
     const id = el.dataset.agentAction?.trim();
-    if (!id) return;
+    if (!id || !el.isConnected) return;
     const title = labelOf(el, id);
     const msg = el.dataset.agentConfirm;
     const destructive = msg !== undefined;
-    disposers.set(
-      el,
-      opts.registry.registerAction({
-        id,
-        title,
-        description: el.dataset.agentDescription || title,
-        shortcut: el.dataset.agentShortcut || undefined,
-        destructive,
-        confirmMessage: msg || undefined,
-        execute: () => {
-          if (isTextControl(el)) {
-            el.focus();
-            return { focused: id };
-          }
-          if (destructive) bypass.add(el);
-          try {
-            el.click();
-          } finally {
-            bypass.delete(el);
-          }
-          return { triggered: id };
-        },
-      }),
-    );
+    const action: AgentAction = {
+      id,
+      title,
+      description: el.dataset.agentDescription || title,
+      shortcut: el.dataset.agentShortcut || undefined,
+      destructive,
+      confirmMessage: msg || undefined,
+      execute: () => {
+        if (isTextControl(el)) {
+          el.focus();
+          return { focused: id };
+        }
+        if (destructive) bypass.add(el);
+        try {
+          el.click();
+        } finally {
+          bypass.delete(el);
+        }
+        return { triggered: id };
+      },
+    };
+    bound.set(el, [action, opts.registry.registerAction(action)]);
   };
 
   const scan = (root: ParentNode) => {
@@ -66,19 +79,14 @@ export function createDeclarativeBinder(opts: {
   const observer = new MutationObserver((list) => {
     for (const m of list) {
       if (m.type === "attributes" && m.target instanceof HTMLElement) bind(m.target);
-      else if (m.type === "childList") {
-        m.removedNodes.forEach((n) => {
-          if (!(n instanceof HTMLElement)) return;
-          for (const [el, d] of Array.from(disposers)) {
-            if (n === el || n.contains(el)) {
-              d();
-              disposers.delete(el);
-            }
-          }
-        });
-        m.addedNodes.forEach((n) => n instanceof HTMLElement && scan(n));
-      }
+      else m.addedNodes.forEach((n) => n instanceof HTMLElement && scan(n));
     }
+    bound.forEach((_, el) => el.isConnected || release(el));
+    // An id is still live while any other element declares it: hand it to a survivor.
+    freed.forEach((id) =>
+      bound.forEach(([a], el) => a.id === id && !opts.registry.getAction(id) && bind(el)),
+    );
+    freed.clear();
   });
 
   if (document.body) {
@@ -118,11 +126,16 @@ export function createDeclarativeBinder(opts: {
   );
 
   return {
+    claim: (el) => {
+      const mine = bound.get(el)?.[0];
+      const cur = mine && opts.registry.getAction(mine.id);
+      // Only take the id from another element, never from an action the app registered itself.
+      if (cur !== mine && [...bound.values()].some(([a]) => a === cur)) bind(el);
+    },
     destroy: () => {
       observer.disconnect();
       offClick();
-      disposers.forEach((d) => d());
-      disposers.clear();
+      bound.forEach((_, el) => release(el));
     },
   };
 }

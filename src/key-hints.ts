@@ -5,7 +5,7 @@ export interface KeyHintsOptions {
   shadowRoot: ShadowRoot;
   shortcut: string;
   charset: string;
-  dispatchAction: (id: string) => Promise<unknown>;
+  dispatchAction: (id: string, el: HTMLElement) => Promise<unknown>;
   isBlocked?: () => boolean;
 }
 
@@ -120,7 +120,8 @@ export function createKeyHints(opts: KeyHintsOptions): KeyHintsController {
       const exact = hits.find((x) => x.code === typed);
       if (exact) {
         hide();
-        if (exact.el.dataset.agentAction) void opts.dispatchAction(exact.el.dataset.agentAction);
+        const id = exact.el.dataset.agentAction?.trim();
+        if (id) void opts.dispatchAction(id, exact.el);
         else if (isTextControl(exact.el)) exact.el.focus();
         else exact.el.click();
         return;

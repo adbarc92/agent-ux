@@ -86,6 +86,7 @@ export function createInstantMode(opts: {
       setting = mode;
       if (mode !== "auto") {
         burst = false;
+        times.length = 0;
         clearTimeout(timer);
       }
       apply();

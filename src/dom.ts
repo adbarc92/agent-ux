@@ -49,6 +49,13 @@ export function ensureShadowStyle(root: ShadowRoot): void {
   }
 }
 
+/** Detaches an overlay and returns focus to `prev`, unless focus already left the overlay. */
+export function dismiss(root: ShadowRoot, wrap: Element | null, prev: Element | null): void {
+  const held = root.activeElement;
+  wrap?.remove();
+  if (held) (prev as HTMLElement | null)?.focus?.();
+}
+
 export function isEditableNode(node: unknown): boolean {
   const el = node as HTMLElement | null;
   if (!el || typeof el !== "object") return false;

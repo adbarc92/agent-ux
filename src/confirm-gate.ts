@@ -1,4 +1,4 @@
-import { ensureShadowStyle, mk, on } from "./dom.js";
+import { dismiss, ensureShadowStyle, mk, on } from "./dom.js";
 import type { ConfirmRequest } from "./types.js";
 
 export interface ConfirmGateController {
@@ -21,6 +21,8 @@ export function createConfirmGate(
   let active: PendingConfirm | null = null;
   let wrap: HTMLDivElement | null = null;
   let off: (() => void) | null = null;
+  let prev: Element | null = null;
+  let dead = false;
 
   const done = (ok: boolean) => {
     const cur = active;
@@ -28,7 +30,7 @@ export function createConfirmGate(
     active = null;
     off?.();
     off = null;
-    wrap?.remove();
+    dismiss(shadowRoot, wrap, prev);
     wrap = null;
     cur.resolve(ok);
     pump();
@@ -44,6 +46,7 @@ export function createConfirmGate(
     }
     active = next;
     onOpen?.();
+    prev = document.activeElement;
 
     wrap = mk("div", "ov c");
     const dlg = mk("div", "box dlg", undefined, { role: "alertdialog", "aria-modal": "true" });
@@ -94,7 +97,8 @@ export function createConfirmGate(
 
   return {
     requestConfirmation: (req) =>
-      req.signal?.aborted
+      // After destroy() the dialog would be invisible, yet Enter would still approve it.
+      dead || req.signal?.aborted
         ? Promise.resolve(false)
         : new Promise<boolean>((resolve) => {
             queue.push({ req, resolve });
@@ -102,6 +106,7 @@ export function createConfirmGate(
           }),
     isOpen: () => active !== null,
     destroy: () => {
+      dead = true;
       const rest = queue.splice(0);
       done(false);
       rest.forEach((p) => p.resolve(false));
