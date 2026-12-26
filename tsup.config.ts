@@ -37,7 +37,7 @@ const configs: Options[] = [
       opts.minifyWhitespace = true;
     },
     treeshake: true,
-    external: ["react", "react-dom", "agent-ux", "../index.js"],
+    external: ["react", "react-dom", "@adbarc92/agent-ux", "agent-ux", "../index.js"],
     target: "es2022",
     platform: "browser",
   },

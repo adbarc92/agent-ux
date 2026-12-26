@@ -20,8 +20,12 @@ export interface KeyHintsController {
 const SEL =
   'button:not([disabled]),a[href],input:not([type="hidden"]):not([disabled]),select:not([disabled]),textarea:not([disabled]),[role="button"],[role="menuitem"],[data-agent-action]';
 
-function codesFor(n: number, cs: string): string[] {
-  const c = cs || "asdfghjkl";
+function normalizeCharset(cs: string): string {
+  const uniq = Array.from(new Set((cs || "").toLowerCase())).join("");
+  return uniq.length >= 2 ? uniq : "asdfghjkl";
+}
+
+function codesFor(n: number, c: string): string[] {
   let len = 1;
   while (c.length ** len < n) len++;
   const out: string[] = [];
@@ -39,6 +43,7 @@ function codesFor(n: number, cs: string): string[] {
 
 export function createKeyHints(opts: KeyHintsOptions): KeyHintsController {
   ensureShadowStyle(opts.shadowRoot);
+  const activeCharset = normalizeCharset(opts.charset);
   let visible = false;
   let typed = "";
   let layer: HTMLDivElement | null = null;
@@ -60,18 +65,19 @@ export function createKeyHints(opts: KeyHintsOptions): KeyHintsController {
     hide();
     const vw = window.innerWidth || 1024;
     const vh = window.innerHeight || 768;
-    const els = Array.from(document.querySelectorAll<HTMLElement>(SEL)).filter((el) => {
+    const visibleEls: Array<{ el: HTMLElement; r: DOMRect }> = [];
+    for (const el of document.querySelectorAll<HTMLElement>(SEL)) {
       const r = el.getBoundingClientRect();
-      if (r.width <= 0 || r.height <= 0) return false;
-      if (r.bottom <= 0 || r.top >= vh || r.right <= 0 || r.left >= vw) return false;
-      return window.getComputedStyle?.(el)?.visibility !== "hidden";
-    });
-    if (!els.length) return;
-    const codes = codesFor(els.length, opts.charset);
+      if (r.width <= 0 || r.height <= 0) continue;
+      if (r.bottom <= 0 || r.top >= vh || r.right <= 0 || r.left >= vw) continue;
+      if (window.getComputedStyle?.(el)?.visibility === "hidden") continue;
+      visibleEls.push({ el, r });
+    }
+    if (!visibleEls.length) return;
+    const codes = codesFor(visibleEls.length, activeCharset);
     const wrap = mk("div", "hl");
-    entries = els.map((el, i) => {
+    entries = visibleEls.map(({ el, r }, i) => {
       const code = codes[i]!;
-      const r = el.getBoundingClientRect();
       const badge = mk("span", "ht", code.toUpperCase(), { "data-hint-code": code });
       badge.style.top = `${Math.max(0, r.top)}px`;
       badge.style.left = `${Math.max(0, r.left)}px`;
@@ -105,7 +111,7 @@ export function createKeyHints(opts: KeyHintsOptions): KeyHintsController {
       }
       if (typeof e.key !== "string" || e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
       const ch = e.key.toLowerCase();
-      if (!opts.charset.toLowerCase().includes(ch)) return;
+      if (!activeCharset.includes(ch)) return;
       e.preventDefault();
       e.stopPropagation();
       typed += ch;

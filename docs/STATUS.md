@@ -1,15 +1,15 @@
 # `agent-ux` Status
 
-As of `6170324` + `@adbarc92/agent-ux` scoped npm prep (2026-12-21, PRs #1–#12 merged). Plan: [`ROADMAP.md`](./ROADMAP.md). Graph: [`work-graph.json`](./work-graph.json).
+As of `7490700` + pre-launch hardening (2026-12-24, PRs #1–#16 merged). Plan: [`ROADMAP.md`](./ROADMAP.md). Security model: [`SECURITY.md`](./SECURITY.md). Graph: [`work-graph.json`](./work-graph.json).
 
 ## State summary
 
-v0.1 and the optional v0.2 live-URL Playwright auditor are **implemented, tested, and packaged under `@adbarc92/agent-ux`**. Cross-platform CI (Ubuntu/Windows x Node 20/22/24), gated GitHub Pages workflow, spec reconciliation, playground redesign, owner visual smoke (`P-demo-smoke`), Wave 4 CLI audit/validation fixes (PR #10), MIT license restored (PR #14, reversing PR #12 per ADR 0036), and the scoped npm package rename (`@adbarc92/agent-ux`) are complete. Only owner Tier-2 approval and publish (`G-v01-launch`, `P-v01-publish`: `npm publish --access public`, tag `v0.1.0`, `PAGES_ENABLED=true`) remain.
+v0.1 and the optional v0.2 live-URL Playwright auditor are **implemented, hardened, tested, and packaged under `@adbarc92/agent-ux`**. Cross-platform CI (Ubuntu/Windows x Node 20/22/24), gated GitHub Pages workflow, spec reconciliation, playground redesign, owner visual smoke (`P-demo-smoke`), Wave 4 CLI audit/validation fixes (PR #10), MIT license alignment (PR #14/#15), scoped npm package rename (`@adbarc92/agent-ux`), SSRF/parser/perf hardening, and Atlas v2 shadow Forms are complete. Only owner Tier-2 approval and publish (`G-v01-launch`, `P-v01-publish`: `npm publish --access public`, tag `v0.1.0`, `PAGES_ENABLED=true`) remain.
 
 ## What is built
 
 - **Runtime** (`src/`): `createAgentUX()` controller; action registry with the WebMCP bridge (`document.modelContext`, falling back to `navigator.modelContext`, no polyfill); declarative `data-agent-*` bindings with confirm interception; Cmd/Ctrl+K Command Bar; Alt+/ Key Hints; Instant Mode with burst detection and auto-relax; video-legible state badge; ConfirmGate plus bounded Undo. Zero runtime `dependencies`; SSR-safe Shadow DOM rendering.
-- **React** (`agent-ux/react`): `AgentUXProvider`, `useAgentUX`, `useAgentAction`, `useInstantMode`, `useAgentState`.
+- **React** (`@adbarc92/agent-ux/react`): `AgentUXProvider`, `useAgentUX`, `useAgentAction`, `useInstantMode`, `useAgentState`.
 - **CLI** (`dist/cli.js`):
   - `audit [dir]`: 10 static rules and a 0-100 score with grades A-F (`--json`, `--min-score`).
   - `audit <url>` (`V2-auditor`, PR #6; hardened in PR #10): optional live-URL Playwright auditor (`--timeout`, `--wait-until`, `--viewport`) loaded via dynamic import. Playwright is an optional peer dependency, never bundled (zero impact on `dist/index.js` or runtime `dependencies`).
@@ -39,7 +39,7 @@ v0.1 and the optional v0.2 live-URL Playwright auditor are **implemented, tested
 
 ### 2026-12-21 — Scoped npm prep (`@adbarc92/agent-ux`) & `alex-voice` README polish (license reverted to MIT in PR #14)
 - Resolved the unscoped `agent-ux` npm collision by scoping to `@adbarc92/agent-ux` across `package.json`, `package-lock.json`, CLI hints/rules, `README.md`, `llms.txt` / `llms-full.txt` (+ `docs/` mirrors), `docs/index.html`, `skills/agent-ux/SKILL.md`, and tests (`133 passed | 4 skipped`, `adbarc92-agent-ux-0.1.0.tgz` clean).
-- Cleaned `alex-voice` prose; license docs aligned to `MIT` after PR #14 reverted PR #12.
+- Cleaned `alex-voice` prose; license docs aligned to `MIT` after PR #14.
 
 ### 2026-12-19 — STATUS sync (`#9`), Wave 4 CLI fixes (`#10`) & launch-readiness docs
 - Merged PR #9 (`27f66a6`): synced `docs/STATUS.md` through PR #8.

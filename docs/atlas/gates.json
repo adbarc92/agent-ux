@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "gates": [
+    {
+      "id": "live-auditor.G1",
+      "form": "live-auditor",
+      "guards": ["I1", "I2", "I3"],
+      "check": "npx vitest run tests/cli/live-audit.test.ts tests/cli/audit-regressions.test.ts tests/cli/launch-hardening.test.ts",
+      "where": ["commit", "ci", "session-stop"],
+      "mode": "shadow",
+      "fixHint": "Restore fail-closed SSRF/URL validation, browser.close() cleanup, addInitScript error capture, and scroll-behavior: smooth reduced-motion checks in src/cli/live-audit.ts and src/cli/index.ts.",
+      "timeoutMs": 60000,
+      "requires": ["package.json"],
+      "since": "2026-12-24"
+    },
+    {
+      "id": "static-auditor.G1",
+      "form": "static-auditor",
+      "guards": ["I1", "I2", "I3"],
+      "check": "npx vitest run tests/cli/audit.test.ts tests/cli/audit-regressions.test.ts tests/cli/launch-hardening.test.ts",
+      "where": ["commit", "ci", "session-stop"],
+      "mode": "shadow",
+      "fixHint": "Restore exact 10-rule output, comment stripping without line-offset drift, destructive-action guard checks, and linear-time tag/overlay scanning in src/cli/rules.ts.",
+      "timeoutMs": 60000,
+      "requires": ["package.json"],
+      "since": "2026-12-24"
+    },
+    {
+      "id": "runtime-core.G1",
+      "form": "runtime-core",
+      "guards": ["I1", "I2", "I3"],
+      "check": "npm run build && npx vitest run tests/runtime/",
+      "where": ["commit", "ci", "session-stop"],
+      "mode": "shadow",
+      "fixHint": "Keep dist/index.js under 7168 B gzip9 with zero runtime dependencies, preserve ConfirmGate destructive guards, and keep key-hints charset and React disposers safe.",
+      "timeoutMs": 90000,
+      "requires": ["package.json"],
+      "since": "2026-12-24"
+    }
+  ]
+}

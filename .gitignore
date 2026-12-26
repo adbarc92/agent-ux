@@ -4,3 +4,4 @@ coverage/
 .superpowers/
 *.tgz
 .DS_Store
+.atlas/cache/
